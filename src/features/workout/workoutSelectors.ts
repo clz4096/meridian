@@ -40,6 +40,7 @@ import {
   REP_RANGE,
   WARMUPS,
   benchDay,
+  hasLifeTime,
   inProgram,
   leftLifeTime,
   sessionE1rm,
@@ -1391,12 +1392,14 @@ export function plannedSlots(
 ): string[] {
   const ix = historyIndex(state);
   const logged = ix ? [...ix.byEx.keys()] : allExercises(state);
-  // From the move, a home lift is planned even before its first log, so skipping it counts.
-  const names = date >= HOME_FROM ? [...new Set([...logged, ...Object.keys(HOME_START)])] : logged;
+  const homeOnly = !hasLifeTime(date);
+  // In a home-only period, a home lift is planned even before its first log, so skipping it counts.
+  const names = homeOnly ? [...new Set([...logged, ...Object.keys(HOME_START)])] : logged;
   const out = new Set<string>();
   for (const ex of names) {
     if (isRetired(ex) || leftLifeTime(ex, date) || isCardio(state, ex)) continue;
-    const first = HOME_START[ex] && date >= HOME_FROM ? HOME_FROM : exerciseDates(state, ex)[0];
+    if (HOME_START[ex] && !homeOnly) continue;
+    const first = HOME_START[ex] && homeOnly ? HOME_FROM : exerciseDates(state, ex)[0];
     if (first === undefined || first > date) continue;
     const slot = canonicalSlot(ex);
     if (slotSplit(state, slot, config) === split) out.add(slot);
@@ -1692,7 +1695,8 @@ export const selectWorkoutView = indexed(function selectWorkoutView(
   // (Gym mode was leaking them, e.g. Goblet Squat next to Leg Press). In Away mode also
   // seed the candidate list with the swap KEYS, so a machine whose only history is under
   // its substitute still shows its slot (driven by the sub) rather than vanishing.
-  const logged = date >= HOME_FROM ? [...allExercises(state), ...Object.keys(HOME_START)] : allExercises(state);
+  const homeOnly = !hasLifeTime(date);
+  const logged = homeOnly ? [...allExercises(state), ...Object.keys(HOME_START)] : allExercises(state);
   const forwardCandidates = overrides.away
     ? [...new Set([...logged, ...Object.keys(overrides.away.swap)])]
     : [...new Set(logged)];
@@ -1703,7 +1707,7 @@ export const selectWorkoutView = indexed(function selectWorkoutView(
             if (SUB_NAMES.has(ex)) return false; // never list a substitute as its own lift
             if (isRetired(ex)) return false; // history stays, but it is no longer planned
             if (leftLifeTime(ex, date)) return false; // replaced by a home lift
-            if (HOME_START[ex] && date < HOME_FROM) return false; // not part of the plan before the move
+            if (HOME_START[ex] && !homeOnly) return false; // not part of the plan when Life Time is active
             if (split === 'all') return true;
             let s = exerciseSplit(state, ex, config);
             // A gym slot with no logged history classifies as 'other' (null muscle). In

@@ -124,6 +124,14 @@ export const LOCATION: Record<string, Location> = {
 /** The Life Time membership ended; from this date every lift is done in the home gym (owner, 2026-11-02). */
 export const HOME_FROM = '2026-11-02';
 
+/** Temporary return to Life Time access (owner, 2026-12-10 through 2026-12-31). */
+export const LIFE_TIME_RETURN = { from: '2026-12-10', to: '2026-12-31' } as const;
+
+/** True when `date` has Life Time access (before HOME_FROM, or inside the return window). */
+export function hasLifeTime(date: string): boolean {
+  return date < HOME_FROM || (date >= LIFE_TIME_RETURN.from && date <= LIFE_TIME_RETURN.to);
+}
+
 /**
  * Home replacements for the Life Time lifts, with the owner's approved first session
  * (2026-11-02). Muscle and group seed the lift before it has history, so it lands on the
@@ -138,7 +146,7 @@ export const HOME_START: Record<string, { weight: number; reps: number; muscle: 
   'Single-Leg Calf Raise': { weight: 25, reps: 12, muscle: 'calves', group: 'Apartment — Lower' },
 };
 
-/** Life Time lifts the home lifts replace: history stays, but they are not planned from HOME_FROM. */
+/** Life Time lifts the home lifts replace: history stays, but they are not planned in home-only periods. */
 export const LIFE_TIME_ONLY: ReadonlySet<string> = new Set([
   'Lat Pulldown',
   'Leg Press',
@@ -148,9 +156,9 @@ export const LIFE_TIME_ONLY: ReadonlySet<string> = new Set([
   'Hip Adduction',
 ]);
 
-/** True when `exercise` is a Life Time lift and `date` is after the move home. */
+/** True when `exercise` is a Life Time lift and `date` is in a home-only period. */
 export function leftLifeTime(exercise: string, date: string): boolean {
-  return date >= HOME_FROM && LIFE_TIME_ONLY.has(exercise);
+  return !hasLifeTime(date) && LIFE_TIME_ONLY.has(exercise);
 }
 
 /** The attachment is set by a numbered level, not pounds (owner, 2026-11-02). */

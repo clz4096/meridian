@@ -215,6 +215,10 @@ The Life Time membership ended. From 2026-11-02 every lift is done in the home g
 - **Life Time history stays.** Days and weeks before 2026-11-02 list and grade as before. From that date the Life Time lifts are no longer planned.
 - **The treadmill and the 4x4 plan are unchanged.**
 
+### 3.0f Life Time return (owner, 2026-12-10 through 2026-12-31)
+
+Access to Life Time returned from 2026-12-10 through 2026-12-31. During that window the six Life Time lifts (`Lat Pulldown`, `Leg Press`, `Leg Extension`, `Calf Raise (Machine)`, `Hip Abduction`, `Hip Adduction`) replace the six home lifts again (`hasLifeTime`), and because the gap since October is over 14 days, each starts with the automatic ~10% layoff cut. From 2027-01-01 onward the plan switches back to the home lifts while keeping December history intact.
+
 ### 3.1 Rep ranges per lift
 
 | Lift | Range | Why |

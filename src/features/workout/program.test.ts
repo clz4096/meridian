@@ -328,3 +328,67 @@ describe('home gym (Life Time ended 2026-11-02)', () => {
     expect(buildPlan(W, 'One-Arm Dumbbell Row', '2026-11-04')!.top).toEqual({ weight: 50, reps: 12 });
   });
 });
+
+describe('Life Time return (2026-12-10 through 2026-12-31)', () => {
+  const withBothHistories = () =>
+    state({
+      '2026-10-25': [
+        set('Bench Press', 'top', 125, 6),
+        set('Lat Pulldown', 'top', 90, 9, 'back'),
+        set('Leg Press', 'top', 100, 9, 'quads'),
+        set('Leg Extension', 'top', 165, 10, 'quads'),
+        set('Hip Abduction', 'top', 115, 12, 'hips'),
+        set('Hip Adduction', 'top', 115, 12, 'hips'),
+        set('Calf Raise (Machine)', 'top', 180, 11, 'calves'),
+      ],
+      '2026-11-10': [
+        set('Bench Press', 'top', 125, 6),
+        set('One-Arm Dumbbell Row', 'top', 35, 10, 'back'),
+        set('Bulgarian Split Squat', 'top', 20, 10, 'quads'),
+        set('Leg Extension (Bench)', 'top', 3, 12, 'quads'),
+        set('Cable Hip Abduction', 'top', 10, 15, 'hips'),
+        set('Cable Hip Adduction', 'top', 10, 15, 'hips'),
+        set('Single-Leg Calf Raise', 'top', 25, 12, 'calves'),
+      ],
+    });
+
+  it('brings the Life Time lifts back from 2026-12-10 through 2026-12-31 in place of the home replacements', () => {
+    const W = withBothHistories();
+    for (const d of ['2026-12-10', '2026-12-31']) {
+      const upper = selectWorkoutView(W, d, d, { split: 'upper' });
+      expect(upper.exercises).toEqual(['Bench Press', 'Lat Pulldown']);
+      const lower = selectWorkoutView(W, d, d, { split: 'lower' });
+      expect(lower.exercises).toEqual(['Leg Press', 'Leg Extension', 'Calf Raise (Machine)', 'Hip Abduction', 'Hip Adduction']);
+      expect(plannedSlots(W, d, 'upper')).toEqual(['Bench Press', 'Lat Pulldown']);
+      expect(plannedSlots(W, d, 'lower')).toEqual(['Leg Press', 'Leg Extension', 'Calf Raise (Machine)', 'Hip Abduction', 'Hip Adduction']);
+    }
+  });
+
+  it('keeps home-only lifts on 2026-12-09 and returns to home-only on 2027-01-01', () => {
+    const W = withBothHistories();
+    for (const d of ['2026-12-09', '2027-01-01']) {
+      const upper = selectWorkoutView(W, d, d, { split: 'upper' });
+      expect(upper.exercises).toEqual(['Bench Press', 'One-Arm Dumbbell Row']);
+      const lower = selectWorkoutView(W, d, d, { split: 'lower' });
+      expect(lower.exercises).toEqual(['Bulgarian Split Squat', 'Leg Extension (Bench)', 'Single-Leg Calf Raise', 'Cable Hip Abduction', 'Cable Hip Adduction']);
+      expect(plannedSlots(W, d, 'lower')).not.toContain('Leg Press');
+      expect(plannedSlots(W, d, 'lower')).toContain('Bulgarian Split Squat');
+    }
+  });
+
+  it('applies the layoff deload (~10%) on Life Time lifts when returning after >14 days off', () => {
+    const W = withBothHistories();
+    const lp = buildPlan(W, 'Leg Press', '2026-12-10')!;
+    expect(lp.autoDeload).toBe(true);
+    expect(lp.top.weight).toBeLessThan(100);
+    expect(lp.top.reps).toBe(8);
+  });
+
+  it('preserves logged December Life Time sets when viewing past days from January', () => {
+    const W = withBothHistories();
+    W.days['2026-12-15'] = [set('Leg Press', 'top', 100, 10, 'quads')];
+    const past = selectWorkoutView(W, '2026-12-15', '2027-01-02', { split: 'all' });
+    expect(past.exercises).toContain('Leg Press');
+    expect(past.exercises).not.toContain('Bulgarian Split Squat');
+  });
+});
