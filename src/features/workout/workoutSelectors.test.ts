@@ -1224,7 +1224,7 @@ describe('selectLiftTelemetry', () => {
       '2026-07-17': [{ id: '2' as EntityId, ex: 'Bench Press', type: 'top', weight: 135, reps: 5, muscle: 'chest' }],
       '2026-12-13': [{ id: '3' as EntityId, ex: 'Bench Press', type: 'top', weight: 120, reps: 4, muscle: 'chest' }],
     });
-    const tele = selectLiftTelemetry(W, 'Bench Press', '2026-12-14');
+    const tele = selectLiftTelemetry(W, 'Bench Press', '2026-12-13');
     expect(tele).not.toBeNull();
     expect(tele!.kind).toBe('e1rm');
     expect(tele!.level).toBe(136); // 120 * (1 + 4/30) = 136, not pre-layoff 158
@@ -1239,7 +1239,7 @@ describe('selectLiftTelemetry', () => {
       '2026-11-20': [{ id: '2' as EntityId, ex: 'Bench Press', type: 'top', weight: 105, reps: 8, muscle: 'chest' }],
       '2026-12-13': [{ id: '3' as EntityId, ex: 'Bench Press', type: 'top', weight: 130, reps: 5, muscle: 'chest' }],
     });
-    const tele = selectLiftTelemetry(W, 'Bench Press', '2026-12-14');
+    const tele = selectLiftTelemetry(W, 'Bench Press', '2026-12-13');
     expect(tele).not.toBeNull();
     expect(tele!.window).toBe('4w');
     // Day B (2026-11-20) is filtered out, leaving 2026-11-12 (146) and 2026-12-13 (152) -> gap > 14 -> level 152, delta +6
@@ -1250,13 +1250,22 @@ describe('selectLiftTelemetry', () => {
 
   it('tracks working top weight instead of inflated Epley e1RM for high-rep machines', () => {
     const W = mkState({
-      '2026-12-01': [{ id: '1' as EntityId, ex: 'Hip Adduction', type: 'top', weight: 90, reps: 18, muscle: 'hips' }],
-      '2026-12-13': [{ id: '2' as EntityId, ex: 'Hip Adduction', type: 'top', weight: 95, reps: 16, muscle: 'hips' }],
+      '2026-12-14': [{ id: '1' as EntityId, ex: 'Hip Adduction', type: 'top', weight: 95, reps: 14, muscle: 'hips' }],
+      '2026-12-18': [{ id: '2' as EntityId, ex: 'Hip Adduction', type: 'top', weight: 100, reps: 15, muscle: 'hips' }],
     });
-    const tele = selectLiftTelemetry(W, 'Hip Adduction', '2026-12-14');
+    const tele = selectLiftTelemetry(W, 'Hip Adduction', '2026-12-20');
     expect(tele).not.toBeNull();
     expect(tele!.kind).toBe('top');
-    expect(tele!.level).toBe(95);
+    expect(tele!.level).toBe(100);
     expect(tele!.delta).toBe(5);
+  });
+
+  it('anchors Bench telemetry from Dec 13 reset baseline once at Dec 14 onward', () => {
+    const W = mkState({
+      '2026-12-13': [{ id: 'old' as EntityId, ex: 'Bench Press', type: 'top', weight: 60, reps: 5, muscle: 'chest' }],
+    });
+    const tele = selectLiftTelemetry(W, 'Bench Press', '2026-12-14');
+    expect(tele).not.toBeNull();
+    expect(tele!.level).toBe(146); // 125 x 5 restart anchor, ignoring 60 lb
   });
 });

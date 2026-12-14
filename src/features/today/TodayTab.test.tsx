@@ -245,16 +245,15 @@ describe('Today path cards', () => {
     holdLazy();
     const today = dstr();
     const W = actions.wk() as any;
-    W.bw = { [shiftDate(today, -7)]: 116, [today]: 114 };
+    W.bw = { [shiftDate(today, -7)]: 116, [today]: 117 };
     W.days = {
-      '2026-12-01': [{ id: 'b1', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 120, reps: 5 }],
-      '2026-12-08': [{ id: 'b2', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 125, reps: 5 }],
+      [today]: [{ id: 'b2', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 130, reps: 6 }],
     };
     const G = actions.sg() as any;
     G.days = { [today]: [{ id: 'm1', name: 'Dinner', cal: 2260, protein: 160 }] };
     const { container, getByText } = render(<TodayView />);
     expect(getByText('Live trajectories')).toBeTruthy();
-    expect(getByText('114.0')).toBeTruthy();
+    expect(getByText('117.0')).toBeTruthy();
     expect(container.querySelectorAll('.m-spark').length).toBeGreaterThanOrEqual(2);
     expect(container.querySelectorAll('.adh-col').length).toBe(7);
   });

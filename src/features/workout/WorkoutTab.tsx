@@ -507,6 +507,7 @@ function LogInput({ exercise, type, label, set, index, cue, setNo, setTotal }: {
   // Input ids stay keyed by the gym slot; the set logs under the ACTIVE exercise
   // (the dumbbell substitute in Away mode) so the sub accrues its own history.
   const active = awayMode.value && exSwap(exercise) ? exSwap(exercise)! : exercise;
+  const barLb = !awayMode.value ? BAR_LB[exercise] : undefined;
   return (
     <>
       <div class="rx">
@@ -527,6 +528,11 @@ function LogInput({ exercise, type, label, set, index, cue, setNo, setTotal }: {
           Log set
         </button>
       </div>
+      {barLb != null && (
+        <div class="rx-cue muted" style="margin-top:4px">
+          Enter total weight including the {barLb} lb bar (e.g. bar + 25 lb each side = 95 lb).
+        </div>
+      )}
     </>
   );
 }
@@ -767,8 +773,30 @@ function ExerciseDetail({ state, vm, o, exercise, exercises, grade = null }: { s
   const ph = awayMode.value && exSwap(exercise) ? null : platesFor(exercise, curWeight);
 
   let body: preact.JSX.Element;
-  if (vm.isPast && performed.filter(notPending).length > 0) {
-    body = <div class="sets">{performed.filter(notPending).map((s) => <PastSetRow date={vm.date} s={s} />)}</div>;
+  const donePast = performed.filter(notPending);
+  if (vm.isPast && donePast.length > 0) {
+    const lastPast = donePast[donePast.length - 1]!;
+    body = (
+      <>
+        <div class="sets">{donePast.map((s) => <PastSetRow date={vm.date} s={s} />)}</div>
+        {!plan?.cardio && (
+          <details style="margin-top:var(--sp-2)">
+            <summary class="setundo" style="display:inline-block;cursor:pointer">+ Add another set to this date</summary>
+            <div style="margin-top:var(--sp-2)">
+              <LogInput
+                exercise={exercise}
+                type="top"
+                label="Add set"
+                set={{ weight: toNum(lastPast.weight) || plan?.top?.weight || 0, reps: toNum(lastPast.reps) || plan?.top?.reps || 0 }}
+                index={donePast.length}
+                setNo={donePast.length + 1}
+                setTotal={donePast.length + 1}
+              />
+            </div>
+          </details>
+        )}
+      </>
+    );
   } else if (!plan) {
     // No history yet (a manually-added lift): we can't prescribe a set structure, so
     // show the sets already logged AND keep an input open so more than one set can be

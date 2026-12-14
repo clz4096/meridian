@@ -156,10 +156,32 @@ export const LIFE_TIME_ONLY: ReadonlySet<string> = new Set([
   'Hip Adduction',
 ]);
 
-/** True when `exercise` is a Life Time lift and `date` is in a home-only period. */
+/** True when `date` is a Life Time lift and `date` is in a home-only period. */
 export function leftLifeTime(exercise: string, date: string): boolean {
   return !hasLifeTime(date) && LIFE_TIME_ONLY.has(exercise);
 }
+
+/**
+ * Clean workout reset (owner, 2026-12-14 at 117 lb bodyweight).
+ * Ignores broken/plate-only logs before RESTART_FROM so prescriptions and strength
+ * telemetry start clean from today onward. Bench Press carries forward yesterday's
+ * real Life Time session (2026-12-13: 95 -> 115 -> 125 x 5) so today is Day B (105 x 8).
+ */
+export const RESTART_FROM = '2026-12-14';
+export const RESTART_ANCHOR_DATE = '2026-12-13';
+
+export const RESTART_START: Record<string, { weight: number; reps: number }> = {
+  'Bench Press': { weight: 125, reps: 5 },
+  'Lat Pulldown': { weight: 90, reps: 8 },
+  'Leg Press': { weight: 120, reps: 8 },
+  'Leg Extension': { weight: 145, reps: 8 },
+  'Calf Raise (Machine)': { weight: 165, reps: 10 },
+  'Hip Abduction': { weight: 90, reps: 12 },
+  'Hip Adduction': { weight: 95, reps: 12 },
+  'Tricep Pushdown (Rope)': { weight: 35, reps: 10 },
+  'Bicep Curl (Pulley)': { weight: 40, reps: 10 },
+  'Bicep Curl (Dumbbell)': { weight: 20, reps: 10 },
+};
 
 /** The attachment is set by a numbered level, not pounds (owner, 2026-11-02). */
 const UNITS: Record<string, string> = { 'Leg Extension (Bench)': 'level' };

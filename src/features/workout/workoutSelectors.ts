@@ -38,6 +38,9 @@ import {
   HOME_START,
   LAYOFF_DAYS,
   REP_RANGE,
+  RESTART_ANCHOR_DATE,
+  RESTART_FROM,
+  RESTART_START,
   WARMUPS,
   benchDay,
   hasLifeTime,
@@ -853,15 +856,40 @@ function programPlan(
 ): ExercisePlan | null {
   const range = REP_RANGE[exercise]!;
   const allDates = exerciseDates(state, exercise);
-  const dates = allDates.filter((d) => d < date);
-  if (dates.length === 0) return homeStartPlan(state, exercise, config);
+  const isReset = date >= RESTART_FROM;
   const isBench = exercise === 'Bench Press';
-  const day = isBench ? benchDay(allDates, date) : undefined;
-  const isLight = (d: string): boolean => isBench && inProgram(d) && benchDay(allDates, d) === 'B';
+  const resetDates = isReset ? allDates.filter((d) => d >= RESTART_FROM) : allDates;
+  const dates = resetDates.filter((d) => d < date);
+  const benchDates = isReset && isBench ? [RESTART_ANCHOR_DATE, ...resetDates] : allDates;
+  const day = isBench ? benchDay(benchDates, date) : undefined;
+  const isLight = (d: string): boolean => isBench && inProgram(d) && benchDay(benchDates, d) === 'B';
+
+  if (dates.length === 0) {
+    if (isReset && isBench) {
+      // Seed off yesterday's Life Time heavy session (2026-12-13: 125 x 5) -> today is Day B light.
+    } else if (isReset && RESTART_START[exercise] && (hasLifeTime(date) || !HOME_START[exercise])) {
+      const start = RESTART_START[exercise]!;
+      return seedStartPlan(
+        state,
+        exercise,
+        start,
+        `Fresh baseline calibrated for 117 lb bodyweight: start at ${start.weight} × ${start.reps} with 1–2 reps in reserve. Reach ${range.hi} reps cleanly to earn the next jump.`,
+        config,
+        true,
+      );
+    } else {
+      return homeStartPlan(state, exercise, config);
+    }
+  }
+
   const heavy = dates.filter((d) => !isLight(d));
-  const lastDate = heavy[heavy.length - 1];
+  const useBenchAnchor = isReset && isBench && heavy.length === 0;
+  const lastDate = useBenchAnchor ? RESTART_ANCHOR_DATE : heavy[heavy.length - 1];
   if (!lastDate) return null;
-  const logged = topSetOf(setsOn(state, exercise, lastDate)) ?? heaviestSet(setsOn(state, exercise, lastDate));
+  const anchorSet: WorkoutSet | null = useBenchAnchor
+    ? { id: 'restart-bench' as WorkoutSet['id'], ex: exercise, type: 'top', weight: RESTART_START['Bench Press']!.weight, reps: RESTART_START['Bench Press']!.reps }
+    : null;
+  const logged = anchorSet ?? topSetOf(setsOn(state, exercise, lastDate)) ?? heaviestSet(setsOn(state, exercise, lastDate));
   if (!logged) return null;
   // A working set heavier than the top set, in range and stronger by e1RM, on the last heavy
   // day or a light day since, becomes the basis: it shows the true level moved (bench 125 x 6
@@ -879,12 +907,14 @@ function programPlan(
       }
     }
   }
-  const step = inferIncrement(state, exercise, config);
+  const step = isReset && isBench && !toNum(state.incr?.[exercise], 0) ? config.defaultIncrement : inferIncrement(state, exercise, config);
   const lastW = toNum(top.weight, 1) || 1;
   const lastR = toNum(top.reps);
   const beat = beatOn ? `Your best set since the last heavy day: ${lastW} × ${lastR} on ${beatOn.slice(5)}.` : '';
-  const level = trueLevel(heavy.slice(-3).map((d) => sessionE1rm(setsOn(state, exercise, d))));
-  const gap = daysSinceLast(state, exercise, date);
+  const level = useBenchAnchor
+    ? e1rm(lastW, lastR)
+    : trueLevel(heavy.slice(-3).map((d) => sessionE1rm(setsOn(state, exercise, d))));
+  const gap = useBenchAnchor ? (dates.length > 0 ? dayGap(dates[dates.length - 1]!, date) : dayGap(RESTART_ANCHOR_DATE, date)) : daysSinceLast(state, exercise, date);
   const near = (w: number): number => snapToStack(exercise, roundTo(w, step), state);
   const down = (w: number): number => snapDown(exercise, w, step, state);
   const { lo, hi } = range;
@@ -897,23 +927,32 @@ function programPlan(
   let why: string;
 
   if (day === 'B') {
-    weight = near(lastW * BENCH_LIGHT.ratio);
+    weight = Math.max(BAR, near(lastW * BENCH_LIGHT.ratio));
     const prevLight = dates.filter(isLight).pop();
     const prevTop = prevLight ? topSetOf(setsOn(state, exercise, prevLight)) : null;
     const prevR = prevTop ? toNum(prevTop.reps) : 0;
     reps = Math.min(BENCH_LIGHT.hi, Math.max(BENCH_LIGHT.lo, prevR + 1));
     why = `Day B (light): ${BENCH_LIGHT.sets} sets at about 85% of your last heavy top set (${lastW}). Stop with 2 to 3 reps left.`;
-    const warms = [
-      { weight: BAR, reps: 5 },
-      { weight: near(weight * 0.6), reps: 5 },
-    ].filter((s) => s.weight < weight);
+    const candidates = [
+      { weight: BAR, reps: 5, why: 'empty bar: practice the movement' },
+      { weight: near(weight * 0.6), reps: 5, why: 'about 60% of today: easy' },
+    ];
+    const warms: PrescribedSet[] = [];
+    const warmWhy: string[] = [];
+    for (const c of candidates) {
+      const prev = warms.length > 0 ? warms[warms.length - 1]!.weight : BAR - 1e-9;
+      if (c.weight < weight && c.weight >= BAR && c.weight > prev) {
+        warms.push({ weight: c.weight, reps: c.reps });
+        warmWhy.push(c.why);
+      }
+    }
     return {
       exercise, cardio: false, warms, top: { weight, reps },
       backs: [{ weight, reps }, { weight, reps }],
       bumped: false, deload: false, autoDeload: false,
       repHigh: BENCH_LIGHT.hi, targetReps: BENCH_LIGHT.hi, repLow: BENCH_LIGHT.lo, atMinimum: false,
       incr: step, lastTopWeight: lastW, lastTopReps: lastR, lastDate,
-      why, warmWhy: ['empty bar: practice the movement', 'about 60% of today: easy'].slice(0, warms.length), day,
+      why, warmWhy, day,
     };
   }
 
@@ -947,25 +986,29 @@ function programPlan(
   }
   if (layoff && !manual) {
     const cut = down(weight * 0.9);
-    if (cut > 0 && cut < weight) {
-      weight = cut;
+    const floorCut = isBench ? Math.max(BAR, cut) : cut;
+    if (floorCut > 0 && floorCut < weight) {
+      weight = floorCut;
       reps = lo;
       why += ` You have had ${gap} days off this lift, so it starts about 10% lighter at ${weight} × ${lo}.`;
     }
   }
+  if (isBench && weight < BAR) weight = BAR;
 
   const recipe = WARMUPS[exercise] ?? [];
   const warms: PrescribedSet[] = [];
   const warmWhy: string[] = [];
   for (const w of recipe) {
     const ww = w.bar ? BAR : near(weight * w.ratio);
-    if (!(ww > 0) || ww >= weight || warms.some((x) => x.weight === ww)) continue;
+    const prevWarm = warms.length > 0 ? warms[warms.length - 1]!.weight : isBench ? BAR - 1e-9 : 0;
+    if (!(ww > prevWarm) || ww >= weight) continue;
     warms.push({ weight: ww, reps: w.reps });
     warmWhy.push(w.why);
   }
   // A lighter back-off earns 2 more reps; one the stack rounds back up to the top weight does not.
   const backs = (BACKOFFS[exercise] ?? []).map((ratio) => {
-    const w = ratio >= 1 ? weight : near(weight * ratio);
+    const raw = ratio >= 1 ? weight : near(weight * ratio);
+    const w = isBench ? Math.max(BAR, raw) : raw;
     return { weight: w, reps: w >= weight ? reps : Math.min(hi, reps + 2) };
   });
 
@@ -978,30 +1021,53 @@ function programPlan(
   };
 }
 
-/** First session on a home lift: the approved start weight, the lift's own warm-ups and back-offs. */
-function homeStartPlan(state: WorkoutState, exercise: string, config: ProgressionConfig): ExercisePlan | null {
-  const start = HOME_START[exercise];
+/** First session on a home lift or clean restart baseline: approved weight, lift warm-ups and back-offs. */
+function seedStartPlan(
+  state: WorkoutState,
+  exercise: string,
+  start: { weight: number; reps: number },
+  why: string,
+  config: ProgressionConfig,
+  scaleBacks = false,
+): ExercisePlan | null {
   const range = REP_RANGE[exercise];
-  if (!start || !range) return null;
+  if (!range) return null;
   const step = inferIncrement(state, exercise, config);
   const { weight, reps } = start;
   const warms: PrescribedSet[] = [];
   const warmWhy: string[] = [];
   for (const w of WARMUPS[exercise] ?? []) {
     const ww = snapToStack(exercise, roundTo(weight * w.ratio, step), state);
-    if (!(ww > 0) || ww >= weight || warms.some((x) => x.weight === ww)) continue;
+    const prev = warms.length > 0 ? warms[warms.length - 1]!.weight : 0;
+    if (!(ww > prev) || ww >= weight) continue;
     warms.push({ weight: ww, reps: w.reps });
     warmWhy.push(w.why);
   }
+  const backs = (BACKOFFS[exercise] ?? []).map((ratio) => {
+    const w = !scaleBacks || ratio >= 1 ? weight : snapToStack(exercise, roundTo(weight * ratio, step), state);
+    return { weight: w, reps: w >= weight ? reps : Math.min(range.hi, reps + 2) };
+  });
   return {
     exercise, cardio: false, warms, top: { weight, reps },
-    backs: (BACKOFFS[exercise] ?? []).map(() => ({ weight, reps })),
+    backs,
     bumped: false, deload: false, autoDeload: false,
     repHigh: range.hi, targetReps: range.hi, repLow: range.lo, atMinimum: false,
     incr: step, lastTopWeight: weight, lastTopReps: reps, lastDate: null,
-    why: `First time: start at ${weight} × ${reps} and stop with about 2 reps left. If it is far too easy or too hard, change the weight; the plan follows what you log.`,
+    why,
     warmWhy,
   };
+}
+
+function homeStartPlan(state: WorkoutState, exercise: string, config: ProgressionConfig): ExercisePlan | null {
+  const start = HOME_START[exercise];
+  if (!start) return null;
+  return seedStartPlan(
+    state,
+    exercise,
+    start,
+    `First time: start at ${start.weight} × ${start.reps} and stop with about 2 reps left. If it is far too easy or too hard, change the weight; the plan follows what you log.`,
+    config,
+  );
 }
 
 /** How many sets the plan prescribes — drives the auto-complete checkbox. */
@@ -1787,31 +1853,37 @@ export function selectLiftTelemetry(
   exercise: string,
   upToDate: string,
 ): LiftTelemetry | null {
-  const allDates = exerciseDates(state, exercise);
-  const datesUpTo = allDates.filter((d) => d <= upToDate);
-  if (datesUpTo.length === 0) return null;
-
+  const isReset = upToDate >= RESTART_FROM;
   const isBench = exercise === 'Bench Press';
-  let dates = datesUpTo;
-  if (isBench) {
-    const heavy: string[] = [];
-    let lastHeavyW = 0;
-    for (const d of datesUpTo) {
-      const top = topSetOf(setsOn(state, exercise, d));
-      const w = top ? toNum(top.weight) : 0;
-      const isPlannedLight = inProgram(d) && benchDay(allDates, d) === 'B';
-      // Filter Day B only when the weight actually looks like an ~85% technique day.
-      if (isPlannedLight && lastHeavyW > 0 && w > 0 && w < lastHeavyW * 0.92) continue;
-      heavy.push(d);
-      if (w > 0) lastHeavyW = w;
-    }
-    if (heavy.length > 0) dates = heavy;
-  }
+  const allDates = exerciseDates(state, exercise).filter((d) => !isReset || d >= RESTART_FROM);
+  const datesUpTo = allDates.filter((d) => d <= upToDate);
 
   const hi = REP_RANGE[exercise]?.hi ?? 12;
   const kind: 'e1rm' | 'top' = hi > 12 ? 'top' : 'e1rm';
 
   const series: Array<{ date: string; val: number }> = [];
+  if (isReset && isBench) {
+    const b = RESTART_START['Bench Press']!;
+    series.push({ date: RESTART_ANCHOR_DATE, val: e1rm(b.weight, b.reps) });
+  }
+
+  let dates = datesUpTo;
+  if (isBench && datesUpTo.length > 0) {
+    const benchDates = isReset ? [RESTART_ANCHOR_DATE, ...allDates] : allDates;
+    const heavy: string[] = [];
+    let lastHeavyW = isReset ? RESTART_START['Bench Press']!.weight : 0;
+    for (const d of datesUpTo) {
+      const top = topSetOf(setsOn(state, exercise, d));
+      const w = top ? toNum(top.weight) : 0;
+      const isPlannedLight = inProgram(d) && benchDay(benchDates, d) === 'B';
+      // Filter Day B only when the weight actually looks like an ~85% technique day.
+      if (isPlannedLight && lastHeavyW > 0 && w > 0 && w < lastHeavyW * 0.92) continue;
+      heavy.push(d);
+      if (w > 0) lastHeavyW = w;
+    }
+    dates = heavy;
+  }
+
   for (const d of dates) {
     const sets = setsOn(state, exercise, d);
     const top = topSetOf(sets);

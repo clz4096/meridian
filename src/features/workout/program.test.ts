@@ -186,6 +186,53 @@ describe('bench basis and stack back-offs', () => {
     expect(p.top).toEqual({ weight: 100, reps: 10 });
     expect(p.backs).toEqual([{ weight: 100, reps: 10 }, { weight: 100, reps: 10 }]);
   });
+  it('bench warm-ups stay strictly ascending and never drop below the 45 lb bar', () => {
+    // Low heavy input (60 lb) -> Day B top 50 lb: warmup must NOT emit 45 -> 30 -> 50.
+    const lowDayB = buildPlan(state({ '2026-12-09': [set('Bench Press', 'top', 60, 5)] }), 'Bench Press', '2026-12-10')!;
+    expect(lowDayB.day).toBe('B');
+    expect(lowDayB.top.weight).toBe(50);
+    expect(lowDayB.warms.map((w) => w.weight)).toEqual([45]);
+
+    // Low Day A (65 lb): percentage warmups <= 45 are skipped so weights never descend below the bar.
+    const lowDayA = buildPlan(
+      state({
+        '2026-12-08': [set('Bench Press', 'top', 65, 5)],
+        '2026-12-10': [set('Bench Press', 'top', 55, 8)],
+      }),
+      'Bench Press',
+      '2026-12-12',
+    )!;
+    expect(lowDayA.day).toBe('A');
+    expect(lowDayA.warms.every((w) => w.weight >= 45 && w.weight < lowDayA.top.weight)).toBe(true);
+    for (let i = 1; i < lowDayA.warms.length; i++) {
+      expect(lowDayA.warms[i]!.weight).toBeGreaterThan(lowDayA.warms[i - 1]!.weight);
+    }
+  });
+  it('resets cleanly from 2026-12-14 onward off yesterday Bench (125 x 5) and 117 lb bodyweight', () => {
+    // Even if broken pre-Dec-14 logs exist (e.g. 60 lb plate-only bench), 2026-12-14 restarts clean.
+    const broken = state({
+      '2026-12-13': [
+        set('Bench Press', 'top', 60, 5),
+        set('Leg Press', 'top', 50, 8, 'quads'),
+      ],
+    });
+    const benchToday = buildPlan(broken, 'Bench Press', '2026-12-14')!;
+    expect(benchToday.day).toBe('B');
+    expect(benchToday.top).toEqual({ weight: 105, reps: 8 });
+    expect(benchToday.warms.map((w) => w.weight)).toEqual([45, 65]);
+
+    const lpToday = buildPlan(broken, 'Leg Press', '2026-12-14')!;
+    expect(lpToday.top).toEqual({ weight: 120, reps: 8 });
+
+    // After logging Day B on Dec 14, Dec 16 rotates to Day A (125 x 6).
+    const afterDayB = state({
+      ...broken.days,
+      '2026-12-14': [set('Bench Press', 'top', 105, 8)],
+    });
+    const benchNext = buildPlan(afterDayB, 'Bench Press', '2026-12-16')!;
+    expect(benchNext.day).toBe('A');
+    expect(benchNext.top).toEqual({ weight: 125, reps: 6 });
+  });
 });
 
 describe('Norwegian 4x4', () => {

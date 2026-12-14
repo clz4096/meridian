@@ -284,9 +284,10 @@ describe('Logged treadmill', () => {
 
   it('shows approachable telemetry, progression guides, visual technique schematics, and rep records', () => {
     const W = wk() as any;
-    W.days['2026-11-20'] = [{ id: 'b1', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 120, reps: 5 }];
-    W.days['2026-12-01'] = [{ id: 'b2', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 125, reps: 5 }];
+    W.days['2026-12-14'] = [{ id: 'b1', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 105, reps: 8 }];
+    W.days['2026-12-16'] = [{ id: 'b2', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 125, reps: 6 }];
     W.settings = { benchGoal: 150 };
+    wkDate.value = '2026-12-18';
     const { container, getByText } = render(<WorkoutView />);
     expect(getByText('Bench Target · Est. Max')).toBeTruthy();
     expect(getByText('8-Week Consistency')).toBeTruthy();
@@ -297,7 +298,7 @@ describe('Logged treadmill', () => {
     activeExercise.value = 'Bench Press';
     const d = render(<WorkoutView />);
     expect(d.getByText('Estimated 1-Rep Max')).toBeTruthy();
-    expect(d.getByText('Best · 5 reps')).toBeTruthy();
+    expect(d.getByText('Best · 6 reps')).toBeTruthy();
     expect(d.getByText('How to Perform Correctly')).toBeTruthy();
     expect(d.container.querySelector('.ex-diagram')).toBeTruthy();
     expect(d.container.querySelector('.rep-ladder')).toBeTruthy();
