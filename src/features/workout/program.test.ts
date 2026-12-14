@@ -208,7 +208,7 @@ describe('bench basis and stack back-offs', () => {
       expect(lowDayA.warms[i]!.weight).toBeGreaterThan(lowDayA.warms[i - 1]!.weight);
     }
   });
-  it('resets cleanly from 2026-12-14 onward off yesterday Bench (125 x 5) and 117 lb bodyweight', () => {
+  it('resets cleanly from 2026-12-14 onward as heavy Day A off yesterday light Bench (125 x 5) and 117 lb bodyweight', () => {
     // Even if broken pre-Dec-14 logs exist (e.g. 60 lb plate-only bench), 2026-12-14 restarts clean.
     const broken = state({
       '2026-12-13': [
@@ -217,21 +217,23 @@ describe('bench basis and stack back-offs', () => {
       ],
     });
     const benchToday = buildPlan(broken, 'Bench Press', '2026-12-14')!;
-    expect(benchToday.day).toBe('B');
-    expect(benchToday.top).toEqual({ weight: 105, reps: 8 });
-    expect(benchToday.warms.map((w) => w.weight)).toEqual([45, 65]);
+    expect(benchToday.day).toBe('A');
+    expect(benchToday.top).toEqual({ weight: 125, reps: 6 });
+    expect(benchToday.warms.map((w) => w.weight)).toEqual([45, 65, 90, 105]);
+    expect(benchToday.backs).toEqual([{ weight: 115, reps: 8 }, { weight: 115, reps: 8 }]);
 
     const lpToday = buildPlan(broken, 'Leg Press', '2026-12-14')!;
     expect(lpToday.top).toEqual({ weight: 120, reps: 8 });
 
-    // After logging Day B on Dec 14, Dec 16 rotates to Day A (125 x 6).
-    const afterDayB = state({
+    // After logging heavy Day A on Dec 14, Dec 16 rotates to Day B light (105 x 8).
+    const afterDayA = state({
       ...broken.days,
-      '2026-12-14': [set('Bench Press', 'top', 105, 8)],
+      '2026-12-14': [set('Bench Press', 'top', 125, 6)],
     });
-    const benchNext = buildPlan(afterDayB, 'Bench Press', '2026-12-16')!;
-    expect(benchNext.day).toBe('A');
-    expect(benchNext.top).toEqual({ weight: 125, reps: 6 });
+    const benchNext = buildPlan(afterDayA, 'Bench Press', '2026-12-16')!;
+    expect(benchNext.day).toBe('B');
+    expect(benchNext.top).toEqual({ weight: 105, reps: 8 });
+    expect(benchNext.warms.map((w) => w.weight)).toEqual([45, 65]);
   });
 });
 

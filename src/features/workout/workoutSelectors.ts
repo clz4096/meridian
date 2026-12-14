@@ -860,13 +860,13 @@ function programPlan(
   const isBench = exercise === 'Bench Press';
   const resetDates = isReset ? allDates.filter((d) => d >= RESTART_FROM) : allDates;
   const dates = resetDates.filter((d) => d < date);
-  const benchDates = isReset && isBench ? [RESTART_ANCHOR_DATE, ...resetDates] : allDates;
+  const benchDates = isReset && isBench ? resetDates : allDates;
   const day = isBench ? benchDay(benchDates, date) : undefined;
   const isLight = (d: string): boolean => isBench && inProgram(d) && benchDay(benchDates, d) === 'B';
 
   if (dates.length === 0) {
     if (isReset && isBench) {
-      // Seed off yesterday's Life Time heavy session (2026-12-13: 125 x 5) -> today is Day B light.
+      // Seed off yesterday's Life Time light ramp (2026-12-13: 125 x 5) -> today starts as Day A (heavy).
     } else if (isReset && RESTART_START[exercise] && (hasLifeTime(date) || !HOME_START[exercise])) {
       const start = RESTART_START[exercise]!;
       return seedStartPlan(
@@ -1869,13 +1869,12 @@ export function selectLiftTelemetry(
 
   let dates = datesUpTo;
   if (isBench && datesUpTo.length > 0) {
-    const benchDates = isReset ? [RESTART_ANCHOR_DATE, ...allDates] : allDates;
     const heavy: string[] = [];
     let lastHeavyW = isReset ? RESTART_START['Bench Press']!.weight : 0;
     for (const d of datesUpTo) {
       const top = topSetOf(setsOn(state, exercise, d));
       const w = top ? toNum(top.weight) : 0;
-      const isPlannedLight = inProgram(d) && benchDay(benchDates, d) === 'B';
+      const isPlannedLight = inProgram(d) && benchDay(allDates, d) === 'B';
       // Filter Day B only when the weight actually looks like an ~85% technique day.
       if (isPlannedLight && lastHeavyW > 0 && w > 0 && w < lastHeavyW * 0.92) continue;
       heavy.push(d);

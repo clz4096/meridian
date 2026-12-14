@@ -165,7 +165,7 @@ export function leftLifeTime(exercise: string, date: string): boolean {
  * Clean workout reset (owner, 2026-12-14 at 117 lb bodyweight).
  * Ignores broken/plate-only logs before RESTART_FROM so prescriptions and strength
  * telemetry start clean from today onward. Bench Press carries forward yesterday's
- * real Life Time session (2026-12-13: 95 -> 115 -> 125 x 5) so today is Day B (105 x 8).
+ * light Life Time ramp (2026-12-13: 95 -> 115 -> 125 x 5) so today starts heavy Day A (125 x 6).
  */
 export const RESTART_FROM = '2026-12-14';
 export const RESTART_ANCHOR_DATE = '2026-12-13';
