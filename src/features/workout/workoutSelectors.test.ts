@@ -40,6 +40,7 @@ import {
   repsAfterBumpFor,
   restSeconds,
   roundDownTo,
+  selectLiftTelemetry,
   selectWorkoutView,
   setHistoryIndexEnabled,
   withHistoryIndex,
@@ -1202,5 +1203,60 @@ describe('history index', () => {
     weekTrend(state, today);
     selectWorkoutView(state, today, today);
     expect(performance.now() - t0).toBeLessThan(1000);
+  });
+});
+
+describe('selectLiftTelemetry', () => {
+  const mkState = (days: Record<string, WorkoutSet[]>): WorkoutState => ({
+    settings: {},
+    days,
+    bw: {},
+    rpe: {},
+    done: {},
+    sessionDone: {},
+    incr: {},
+    _del: {},
+  });
+
+  it('resets trueLevel across a layoff gap and avoids false 4w labels', () => {
+    const W = mkState({
+      '2026-07-10': [{ id: '1' as EntityId, ex: 'Bench Press', type: 'top', weight: 135, reps: 5, muscle: 'chest' }],
+      '2026-07-17': [{ id: '2' as EntityId, ex: 'Bench Press', type: 'top', weight: 135, reps: 5, muscle: 'chest' }],
+      '2026-12-13': [{ id: '3' as EntityId, ex: 'Bench Press', type: 'top', weight: 120, reps: 4, muscle: 'chest' }],
+    });
+    const tele = selectLiftTelemetry(W, 'Bench Press', '2026-12-14');
+    expect(tele).not.toBeNull();
+    expect(tele!.kind).toBe('e1rm');
+    expect(tele!.level).toBe(136); // 120 * (1 + 4/30) = 136, not pre-layoff 158
+    expect(tele!.delta).toBe(-22); // 136 - 158
+    expect(tele!.window).toBe('vs prior');
+  });
+
+  it('uses 4w window when a session exists 14-42 days prior and filters Day B bench', () => {
+    // 2026-11-12 heavy Day A -> 2026-11-20 light Day B -> 2026-12-13 heavy Day A
+    const W = mkState({
+      '2026-11-12': [{ id: '1' as EntityId, ex: 'Bench Press', type: 'top', weight: 125, reps: 5, muscle: 'chest' }],
+      '2026-11-20': [{ id: '2' as EntityId, ex: 'Bench Press', type: 'top', weight: 105, reps: 8, muscle: 'chest' }],
+      '2026-12-13': [{ id: '3' as EntityId, ex: 'Bench Press', type: 'top', weight: 130, reps: 5, muscle: 'chest' }],
+    });
+    const tele = selectLiftTelemetry(W, 'Bench Press', '2026-12-14');
+    expect(tele).not.toBeNull();
+    expect(tele!.window).toBe('4w');
+    // Day B (2026-11-20) is filtered out, leaving 2026-11-12 (146) and 2026-12-13 (152) -> gap > 14 -> level 152, delta +6
+    expect(tele!.points).toEqual([146, 152]);
+    expect(tele!.level).toBe(152);
+    expect(tele!.delta).toBe(6);
+  });
+
+  it('tracks working top weight instead of inflated Epley e1RM for high-rep machines', () => {
+    const W = mkState({
+      '2026-12-01': [{ id: '1' as EntityId, ex: 'Hip Adduction', type: 'top', weight: 90, reps: 18, muscle: 'hips' }],
+      '2026-12-13': [{ id: '2' as EntityId, ex: 'Hip Adduction', type: 'top', weight: 95, reps: 16, muscle: 'hips' }],
+    });
+    const tele = selectLiftTelemetry(W, 'Hip Adduction', '2026-12-14');
+    expect(tele).not.toBeNull();
+    expect(tele!.kind).toBe('top');
+    expect(tele!.level).toBe(95);
+    expect(tele!.delta).toBe(5);
   });
 });

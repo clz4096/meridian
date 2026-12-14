@@ -10,17 +10,17 @@
  */
 
 export const TOKENS = {
-  void: '#FAF6F0', // --bg: the page field
-  core: '#C8432E', // --accent: node cores, the primary accent
-  hub: '#B03A26', // --accent-ink: the one emphasized node and its label
-  edge: '#E7DDD0', // --rule: hairline web
-  ring: '#948272', // --rule-strong: the meridian ring
-  text: '#2A211C', // --ink
-  muted: '#584A40', // --ink-2
-  faint: '#6F6054', // --ink-3
-  accent2: '#EE9A82', // --accent-2: intro node glow and ring on the night field
-  peach: '#F9DCC8', // --peach: the intro's emphasized hub node
-  sand: '#E9DAC4', // --sand: the intro's edge web
+  void: '#0B0B0D', // --bg: matte carbon canvas
+  core: '#D6B585', // --accent: brushed titanium
+  hub: '#DEC094', // --accent-ink: highlighted node and label
+  edge: '#26262C', // --rule: hairline web
+  ring: '#706E78', // --rule-strong: the meridian ring
+  text: '#F4F3EE', // --ink
+  muted: '#AAA8A0', // --ink-2
+  faint: '#918F87', // --ink-3
+  accent2: '#E6CCA4', // --accent-2: intro node glow
+  peach: '#26221C', // --peach
+  sand: '#242329', // --sand
 } as const;
 
 /** Chart series, in order of use (--series-1 to --series-5). */
@@ -28,11 +28,9 @@ export const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 
 
 /**
  * Solid hues for Three line materials, which carry `opacity` separately from `color`.
- * They mirror --rule-strong and --ink-3: on a light page a line needs a darker hue than
- * the CSS hairline to stay visible once the material's opacity is applied.
  */
-export const EDGE_SOLID = '#948272';
-export const RING_SOLID = '#6F6054';
+export const EDGE_SOLID = '#3A3A44';
+export const RING_SOLID = '#706E78';
 
 /** Read a live CSS custom property (so `:root` can override at launch); falls back to `fallback`. */
 export function readToken(name: string, fallback = ''): string {

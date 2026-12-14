@@ -47,8 +47,8 @@ export default defineConfig(({ mode }) => ({
         description: 'Personal tracker: workouts, meals, knowledge study.',
         start_url: './index.html',
         display: 'standalone',
-        background_color: '#FBF7F1',
-        theme_color: '#FBF7F1',
+        background_color: '#0B0B0D',
+        theme_color: '#0B0B0D',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },

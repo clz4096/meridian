@@ -174,12 +174,12 @@ export const PAIRS = [
   { fg: '--on-accent', bg: '--danger', min: TEXT, use: 'teach badge label' },
   // --m-mastered is --series-2; the mastery word on topic cards and the rail is text.
   ...on('--series-2', ['--bg', '--surface'], TEXT, 'mastered level word'),
-  // The intro overlay is a night field: --ink is the background there (landing.css).
-  { fg: '--bg', bg: '--ink', min: TEXT, use: 'intro wordmark, Enter label' },
-  { fg: '--rule', bg: '--ink', min: TEXT, use: 'intro tagline and hint' },
-  { fg: '--accent-2', bg: '--ink', min: TEXT, use: 'intro wordmark accent, Enter hover' },
-  { fg: '--sand', bg: '--ink', min: NON_TEXT, use: 'intro Enter border' },
-  { fg: '--accent-2', bg: '--ink', min: NON_TEXT, use: 'intro focus ring' },
+  // The intro overlay sits on the dark --bg canvas (landing.css).
+  { fg: '--ink', bg: '--bg', min: TEXT, use: 'intro wordmark, Enter label' },
+  { fg: '--ink-2', bg: '--bg', min: TEXT, use: 'intro tagline and hint' },
+  { fg: '--accent-ink', bg: '--bg', min: TEXT, use: 'intro wordmark accent, Enter hover' },
+  { fg: '--rule-strong', bg: '--bg', min: NON_TEXT, use: 'intro Enter border' },
+  { fg: '--accent', bg: '--bg', min: NON_TEXT, use: 'intro focus ring' },
   // The ring is drawn with outline-offset, so its neighbor is the surface, never the button fill.
   ...on('--focus', SURFACES, NON_TEXT, 'focus ring'),
   ...on('--accent', ['--bg', '--surface'], NON_TEXT, 'primary button edge, progress fill'),

@@ -183,4 +183,21 @@ describe('MealView · feed reacts to add/remove', () => {
     });
     expect(queryByText(NAME)).toBeNull();
   });
+
+  it('renders the linear fuel scale, 30-day weight sparkline, and 7-day intake strip inline', () => {
+    const today = dstr();
+    const W = (appState.get('overload') as any) ?? {};
+    W.bw = { '2026-12-01': 116, [today]: 114 };
+    appState.set('surplus', {
+      settings: { maintenance: 2120, surplus: 580 },
+      days: { [today]: [{ id: 'm1', name: 'Cook Unity', cal: 2260, protein: 160 }] },
+      tad: {},
+    });
+    const { container, getByText } = render(<MealView />);
+    expect(container.querySelector('.fuel-scale')).toBeTruthy();
+    expect(container.querySelector('.fuel-tick')).toBeTruthy();
+    expect(getByText('30-Day Weight')).toBeTruthy();
+    expect(getByText('7-Day Intake')).toBeTruthy();
+    expect(container.querySelectorAll('.adh-col').length).toBe(7);
+  });
 });

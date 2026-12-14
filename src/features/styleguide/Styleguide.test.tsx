@@ -29,11 +29,11 @@ describe('StyleguideView', () => {
 
   it('switches the palette on <html> and restores it on unmount', () => {
     const { getByRole, unmount } = render(<StyleguideView />);
-    fireEvent.click(getByRole('button', { name: 'B · Ember' }));
+    fireEvent.click(getByRole('button', { name: 'B · Obsidian Telemetry' }));
     expect(document.documentElement.dataset.palette).toBe('b');
-    fireEvent.click(getByRole('button', { name: 'A · Cream and Coral' }));
+    fireEvent.click(getByRole('button', { name: 'A · Titanium & Carbon' }));
     expect(document.documentElement.dataset.palette).toBeUndefined();
-    fireEvent.click(getByRole('button', { name: 'B · Ember' }));
+    fireEvent.click(getByRole('button', { name: 'B · Obsidian Telemetry' }));
     unmount();
     expect(document.documentElement.dataset.palette).toBeUndefined();
   });

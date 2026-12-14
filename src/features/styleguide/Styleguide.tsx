@@ -17,7 +17,7 @@ import { checkVariant, contrast, parseVariants, resolveToken } from '../../../sc
 
 type Variant = 'a' | 'b';
 
-const VARIANT_NAMES: Record<Variant, string> = { a: 'A · Cream and Coral', b: 'B · Ember' };
+const VARIANT_NAMES: Record<Variant, string> = { a: 'A · Titanium & Carbon', b: 'B · Obsidian Telemetry' };
 
 const SWATCH_GROUPS: { title: string; tokens: string[] }[] = [
   { title: 'Surfaces', tokens: ['--bg', '--surface', '--surface-2'] },

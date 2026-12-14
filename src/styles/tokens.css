@@ -73,37 +73,37 @@ html {
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
-  /* ---------- color: variant A, "Cream and Coral" ---------- */
-  --bg: #FAF6F0;            /* warm cream page */
-  --surface: #FFFDFA;       /* cards: lifted by a hairline and a soft shadow, not by tint */
-  --surface-2: #F3ECE2;     /* inset wells, table stripes, pressed quiet buttons */
-  --ink: #2A211C;           /* warm near-black; pure black is harsh on cream */
-  --ink-2: #584A40;         /* secondary text */
-  --ink-3: #6F6054;         /* faint meta; still 4.5:1 on every surface */
-  --rule: #E7DDD0;          /* hairline dividers; decorative, so no contrast floor */
-  --rule-strong: #948272;   /* control borders that must be seen (3:1, also on --surface-2) */
-  --track: #EDE3D6;         /* progress track */
-  --accent: #C8432E;        /* coral red: primary fills, progress fill */
-  --accent-2: #EE9A82;      /* salmon: decorative fills only, never text */
-  --accent-ink: #B03A26;    /* coral as text on light surfaces */
-  --on-accent: #FFFFFF;     /* label on --accent */
-  --accent-wash: #FBE9E2;   /* selected row, today marker */
-  --peach: #F9DCC8;         /* chip fill */
-  --sand: #E9DAC4;          /* tag fill, wood-toned neutral */
-  --ok: #2F6B3E;
-  --warn: #8A5300;
-  --danger: #A3123A;        /* crimson, pulled toward blue so it never reads as the coral accent */
-  --focus: #2C5A8C;         /* the one cool hue: focus must not look like a brand accent */
-  /* Data series, in order of use. Tuned for 3:1 on the page and for separation under
-     simulated deuteranopia and protanopia (see design/contrast.md). */
-  --series-1: #C8432E;      /* coral */
-  --series-2: #1D6F78;      /* teal */
-  --series-3: #B58100;      /* ochre, kept light so it separates from coral by lightness */
-  --series-4: #3D4FA0;      /* indigo */
-  --series-5: #4A3B32;      /* walnut */
-  --shadow-rgb: 74 48 32;   /* warm brown shadow; grey shadows look dirty on cream */
+  /* ---------- color: variant A, "Titanium & Carbon" ---------- */
+  --bg: #0B0B0D;            /* matte carbon canvas */
+  --surface: #131316;       /* elevated instrument panels */
+  --surface-2: #1B1B1F;     /* top-lit panel rim, inset wells, hover states */
+  --ink: #F4F3EE;           /* bone white primary text */
+  --ink-2: #AAA8A0;         /* secondary readable text */
+  --ink-3: #918F87;         /* faint meta; >= 4.5:1 on every surface */
+  --rule: #26262C;          /* hairline dividers */
+  --rule-strong: #706E78;   /* control borders that must be seen (3:1, also on --surface-2) */
+  --track: #222228;         /* progress track */
+  --accent: #D6B585;        /* brushed champagne titanium: primary fills, progress fill */
+  --accent-2: #E6CCA4;      /* bright titanium highlight */
+  --accent-ink: #DEC094;    /* titanium as text on dark surfaces */
+  --on-accent: #0B0B0D;     /* dark ink on --accent */
+  --accent-wash: #241F18;   /* selected row, active state wash */
+  --peach: #26221C;         /* muted titanium chip fill */
+  --sand: #242329;          /* neutral graphite tag fill */
+  --ok: #4ADE80;            /* sage emerald: up trend, complete */
+  --warn: #FBBF24;          /* amber warning */
+  --danger: #FB7185;        /* rose-crimson regression / error */
+  --focus: #60A5FA;         /* cool ice-blue focus ring */
+  /* Data series, tuned for 3:1 on dark panels and separation under deuteranopia/protanopia. */
+  --series-1: #D6B585;      /* titanium gold */
+  --series-2: #2DD4BF;      /* teal */
+  --series-3: #60A5FA;      /* steel blue */
+  --series-4: #7D87C2;      /* slate indigo */
+  --series-5: #F4F3EE;      /* bone white */
+  --shadow-rgb: 0 0 0;      /* deep ambient shadow on carbon */
+  --specular: rgba(255, 255, 255, 0.06); /* crisp 1px top-edge highlight */
 
   /* ---------- type ---------- */
   --font-sans: 'Source Sans 3', 'Source Sans 3 Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -118,13 +118,13 @@ html {
   --fs-6: 2rem;      --lh-6: 1.2;   /* 32px page titles */
   --fs-7: 2.75rem;   --lh-7: 1.05;  /* 44px display numbers */
   --fs-body: var(--fs-3);
-  --fs-label: var(--fs-2);
+  --fs-label: 0.75rem;              /* 12px crisp uppercase instrument labels */
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
   --fw-bold: 700;
-  --ls-caps: 0.06em;    /* small caps need air to stay legible */
-  --ls-tight: -0.015em; /* display sizes */
+  --ls-caps: 0.09em;    /* crisp uppercase tracking */
+  --ls-tight: -0.02em;  /* display sizes */
 
   /* ---------- space: 4px base ---------- */
   --sp-1: 4px;
@@ -138,15 +138,15 @@ html {
 
   /* ---------- radius ---------- */
   --r-1: 4px;
-  --r-2: 8px;
-  --r-3: 12px;
-  --r-4: 16px;
+  --r-2: 6px;
+  --r-3: 10px;
+  --r-4: 14px;
   --r-pill: 999px;
 
-  /* ---------- shadow: soft, diffuse, low alpha ---------- */
-  --shadow-1: 0 1px 2px rgb(var(--shadow-rgb) / 0.06), 0 4px 14px rgb(var(--shadow-rgb) / 0.05);
-  --shadow-2: 0 2px 4px rgb(var(--shadow-rgb) / 0.06), 0 12px 32px rgb(var(--shadow-rgb) / 0.08);
-  --shadow-3: 0 4px 10px rgb(var(--shadow-rgb) / 0.08), 0 24px 56px rgb(var(--shadow-rgb) / 0.12);
+  /* ---------- shadow: top-edge specular sheen + deep ambient depth ---------- */
+  --shadow-1: inset 0 1px 0 var(--specular), 0 6px 20px rgb(var(--shadow-rgb) / 0.28);
+  --shadow-2: inset 0 1px 0 var(--specular), 0 12px 32px rgb(var(--shadow-rgb) / 0.42);
+  --shadow-3: inset 0 1px 0 var(--specular), 0 20px 52px rgb(var(--shadow-rgb) / 0.56);
 
   /* ---------- motion: calm, short ---------- */
   --dur-1: 120ms;  /* press, hover */
@@ -180,34 +180,34 @@ html {
   --z-modal: 70;
 }
 
-/* ---------- color: variant B, "Ember" (peach field, plum series) ---------- */
+/* ---------- color: variant B, "Obsidian Telemetry" ---------- */
 :root[data-palette="b"] {
-  --bg: #FBEEE4;
-  --surface: #FFF8F2;
-  --surface-2: #F5E3D5;
-  --ink: #2E1F18;
-  --ink-2: #5C4336;
-  --ink-3: #6E5446;
-  --rule: #EBD6C6;
-  --rule-strong: #98786A;
-  --track: #F1DCCB;
-  --accent: #D2452B;
-  --accent-2: #F19A7C;
-  --accent-ink: #AE3219;
-  --on-accent: #FFFFFF;
-  --accent-wash: #FADCCF;
-  --peach: #F7CDB2;
-  --sand: #E6CFB3;
-  --ok: #2E6A3A;
-  --warn: #8A4E00;
-  --danger: #9E1030;
-  --focus: #27588F;
-  --series-1: #C8432E;
-  --series-2: #1D6F78;
-  --series-3: #A88400;
-  --series-4: #3D4FA0;
-  --series-5: #8A4F8A;
-  --shadow-rgb: 92 48 28;
+  --bg: #07080B;
+  --surface: #0F1218;
+  --surface-2: #161B24;
+  --ink: #F1F5F9;
+  --ink-2: #9CA7B8;
+  --ink-3: #8895A8;
+  --rule: #212530;
+  --rule-strong: #677083;
+  --track: #1E222C;
+  --accent: #60A5FA;
+  --accent-2: #93C5FD;
+  --accent-ink: #7FB7FC;
+  --on-accent: #07080B;
+  --accent-wash: #162235;
+  --peach: #182233;
+  --sand: #1C202B;
+  --ok: #34D399;
+  --warn: #FBBF24;
+  --danger: #FB7185;
+  --focus: #93C5FD;
+  --series-1: #60A5FA;
+  --series-2: #2DD4BF;
+  --series-3: #D6B585;
+  --series-4: #7D87C2;
+  --series-5: #F1F5F9;
+  --shadow-rgb: 0 0 0;
 }
 
 /* Reduced motion: keep state changes, drop the travel. A near-zero duration (not 0)

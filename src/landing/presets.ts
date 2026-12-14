@@ -17,12 +17,11 @@ import { EDGE_SOLID, RING_SOLID, TOKENS, readToken } from '@/ui/tokens';
  */
 function nightColors(): GraphColors {
   return {
-    // The light tokens, because additive glow needs bright hues to read on dark.
-    core: readToken('--accent-2', TOKENS.accent2),
-    hub: readToken('--peach', TOKENS.peach),
-    void: readToken('--ink', TOKENS.text),
-    edge: readToken('--sand', TOKENS.sand),
-    ring: readToken('--accent-2', TOKENS.accent2),
+    core: readToken('--accent', TOKENS.core),
+    hub: readToken('--accent-2', TOKENS.accent2),
+    void: readToken('--bg', TOKENS.void),
+    edge: EDGE_SOLID,
+    ring: RING_SOLID,
   };
 }
 

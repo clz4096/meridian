@@ -8,67 +8,62 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { selectMealView } from '@/features/meal/mealSelectors';
-import { calorieSeries, proteinSeries, calorieTarget, proteinTarget } from '@/ui/charts/progress';
+import { calorieSeries, proteinSeries, calorieTarget, proteinTarget, bodyweightSeries } from '@/ui/charts/progress';
 import { ProgControls, Carousel, Chart } from '@/ui/components/Charts';
+import { Sparkline } from '@/ui/components/Sparkline';
 import { sgLoaded, sgExtrasOpen, sgDate, progPeriod, dataRev, notPending } from '@/ui/store';
 import { sg, wk, mealActions, workoutActions, loadMeal, toggleMealExtras, MEAL_PRESETS } from '@/ui/actions';
 import { dateLabel, dstr } from '@/app/bootstrap';
 import { host } from '@/ui/host';
-import { toNum } from '@/core/util';
-import { currentWeight, bodyweightSlope, adherence, calorieAdjustment } from '@/features/meal/bodySelectors';
+import { shiftDate, toNum } from '@/core/util';
+import { currentWeight, bodyweightSlope, adherence, calorieAdjustment, dailyCalories } from '@/features/meal/bodySelectors';
 import { PageHead } from '@/ui/components/PageHead';
 import { IconGear, IconPlus, IconSparkle } from '@/ui/components/Icons';
 
 type VM = ReturnType<typeof selectMealView>;
 const rv = (id: string): string => host.readValue(id);
 
-/* ── The focal budget ring: calories LEFT in the middle, an arc of what's been
- *    eaten around it. Presentational — the parent owns the store subscription. ── */
-function BudgetRing({ eaten, target, maintenance, color }: { eaten: number; target: number; maintenance: number; color: string }) {
-  const R = 66;
-  const SW = 14;
-  const C = 2 * Math.PI * R;
-  const frac = target > 0 ? Math.min(1, eaten / target) : 0;
-  const off = C * (1 - frac);
+/* ── Calibrated linear fuel gauge: remaining kcal, maintenance tick, surplus target. ── */
+function FuelScale({
+  eaten,
+  target,
+  maintenance,
+  color,
+  calZone,
+  calPill,
+}: {
+  eaten: number;
+  target: number;
+  maintenance: number;
+  color: string;
+  calZone: string;
+  calPill: string;
+}) {
+  const frac = target > 0 ? Math.min(100, Math.max(0, (eaten / target) * 100)) : 0;
+  const mf = target > 0 && maintenance > 0 && maintenance < target ? (maintenance / target) * 100 : null;
   const left = target - eaten;
   const over = left < 0;
-  // maintenance tick — a notch across the ring where the color flips to amber
-  const mf = target > 0 ? Math.min(1, Math.max(0, maintenance / target)) : 0;
-  const a = mf * 2 * Math.PI;
-  const sin = Math.sin(a);
-  const cos = Math.cos(a);
   return (
-    <div class="bud-focal">
-      <svg class="bud-ring" viewBox="0 0 160 160" aria-hidden="true">
-        <circle cx="80" cy="80" r={R} fill="none" stroke="var(--surface-2)" stroke-width={SW} />
-        <circle
-          cx="80"
-          cy="80"
-          r={R}
-          fill="none"
-          stroke={color}
-          stroke-width={SW}
-          stroke-linecap="round"
-          stroke-dasharray={C}
-          stroke-dashoffset={off}
-          transform="rotate(-90 80 80)"
-        />
-        {maintenance > 0 && maintenance < target && (
-          <line
-            x1={80 + 57 * sin}
-            y1={80 - 57 * cos}
-            x2={80 + 75 * sin}
-            y2={80 - 75 * cos}
-            stroke="var(--ink)"
-            stroke-width="2.5"
-            stroke-linecap="round"
-            opacity="0.7"
-          />
-        )}
-      </svg>
-      <div class="bud-center">
-        <div class={'bud-num' + (over ? ' over' : '')}>{Math.abs(left)}</div>
-        <div class="bud-lbl">{over ? 'kcal over' : 'kcal left'}</div>
+    <div>
+      <div class="fuel-head">
+        <div>
+          <span class="bud-lbl m-label">{over ? 'kcal over' : 'kcal left'}</span>
+          <div class={'fuel-num bud-num' + (over ? ' over' : '')}>
+            {Math.abs(left)}
+            <small>{over ? 'over target' : 'to surplus'}</small>
+          </div>
+        </div>
+        <span class={'bud-pill z-' + calZone}>{calPill}</span>
+      </div>
+      <div class="fuel-scale">
+        <div class="fuel-fill" style={{ width: `${frac}%`, background: color }} />
+        {mf != null && <div class="fuel-tick" style={{ left: `${mf}%` }} title={`Maintenance ${maintenance} kcal`} />}
+      </div>
+      <div class="fuel-legend">
+        <span class="bud-eaten">
+          <b>{eaten}</b> <span>/ {target} kcal eaten</span>
+        </span>
+        <span>Maint {maintenance}</span>
       </div>
     </div>
   );
@@ -221,6 +216,18 @@ export function MealView() {
   const pFrac = pMaint > 0 ? vm.totals.protein / pMaint : 0;
   const proColor = pFrac < 1 ? 'var(--accent)' : 'var(--ok)';
 
+  // Inline progress trajectories (visible on the main screen, not hidden at the bottom)
+  const bwPts = bodyweightSeries(W, 'day').filter((p) => p.key <= today).slice(-30).map((p) => p.value);
+  const fuel7 = Array.from({ length: 7 }, (_, i) => {
+    const d = shiftDate(date, i - 6);
+    const cal = dailyCalories(G, d);
+    const cls = cal <= 0 ? '' : cal >= t.dailyCalories ? 'surplus' : cal >= maintenance ? 'maint' : 'low';
+    const pct = t.dailyCalories > 0 ? Math.min(100, Math.round((cal / t.dailyCalories) * 100)) : 0;
+    return { d, cal, cls, pct, lbl: new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'narrow' }) };
+  });
+  const logged7 = fuel7.filter((x) => x.cal > 0);
+  const avg7 = logged7.length ? Math.round(logged7.reduce((a, x) => a + x.cal, 0) / logged7.length) : 0;
+
   return (
     <>
       <PageHead title="Food & Body" />
@@ -241,13 +248,16 @@ export function MealView() {
         </button>
       </div>
 
-      {/* ── The focal budget: how much can I still eat today ── */}
+      {/* ── The focal budget: linear scale + protein + body ── */}
       <div class="bud-card">
-        <BudgetRing eaten={eaten} target={t.dailyCalories} maintenance={maintenance} color={calColor} />
-        <div class="bud-eaten">
-          {eaten} <span>/ {t.dailyCalories} kcal eaten</span>
-          <div class={'bud-pill z-' + calZone}>{calPill}</div>
-        </div>
+        <FuelScale
+          eaten={eaten}
+          target={t.dailyCalories}
+          maintenance={maintenance}
+          color={calColor}
+          calZone={calZone}
+          calPill={calPill}
+        />
         <div class="bud-meta">
           <MacroBar
             label="Protein"
@@ -285,6 +295,36 @@ export function MealView() {
           </div>
         </div>
       </div>
+
+      {(bwPts.length >= 2 || logged7.length > 0) && (
+        <div class="traj-grid">
+          {bwPts.length >= 2 && (
+            <div class="panel traj-card" style="margin-top:0">
+              <div class="traj-top">
+                <span class="m-label">30-Day Weight</span>
+                <span class={`traj-delta ${slope != null ? (slope > 0 ? 'up' : slope < 0 ? 'down' : '') : ''}`}>
+                  {slope != null ? `${slope >= 0 ? '+' : ''}${slope.toFixed(1)} lb/wk` : `${bwPts.length} pts`}
+                </span>
+              </div>
+              <Sparkline values={bwPts} color={slope != null && slope < 0 ? 'var(--danger)' : 'var(--ok)'} height={42} />
+            </div>
+          )}
+          <div class="panel traj-card" style="margin-top:0">
+            <div class="traj-top">
+              <span class="m-label">7-Day Intake</span>
+              <span class="m-num" style="font-size:12px;color:var(--ink-2)">{avg7 ? `avg ${avg7} kcal` : 'no logs'}</span>
+            </div>
+            <div class="adh-bars" style="height:46px;padding-top:var(--sp-1)">
+              {fuel7.map((x) => (
+                <div class="adh-col" key={x.d}>
+                  <div class={`adh-bar ${x.cls}`} style={{ height: `${Math.max(8, x.pct)}%` }} />
+                  <span class="adh-l">{x.lbl}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {vm.issues.length > 0 && (
         <div class="note" style="margin-top:12px;color:var(--danger)">

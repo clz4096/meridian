@@ -5,14 +5,16 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { CUES, LOCATION, SUPERSETS, unitOf, benchDay, blocksToSegs, inProgram, jogSessionsBefore, jogStage, plannedBlocks, totals, walkBreaks, type TreadmillBlocks } from '@/features/workout/program';
+import { FormAndProgressionGuide, ProgressionPrimer } from '@/features/workout/ExerciseGuide';
 import { TreadmillRun } from '@/features/workout/TreadmillRun';
-import { selectWorkoutView, exerciseDates, restSeconds, inferIncrement, splitOfDate, sortedDates, exerciseSplit, withHistoryIndex, dayScore, weekTrend, canonicalSlot, gradeOf, type StrengthGrade, type WeekScore } from '@/features/workout/workoutSelectors';
+import { selectWorkoutView, exerciseDates, restSeconds, inferIncrement, splitOfDate, sortedDates, exerciseSplit, withHistoryIndex, dayScore, weekTrend, canonicalSlot, gradeOf, selectLiftTelemetry, setsOn, type StrengthGrade, type WeekScore } from '@/features/workout/workoutSelectors';
 import type { WorkoutViewOptions } from '@/features/workout/types';
 import { bodyweightGoal, trackedLifts, bodyweightSeries, strengthSeries, volumeSeries, tonnageSeries } from '@/ui/charts/progress';
 import { DEFAULT_CONFIG, type SetType, type ExercisePlan, type Split, type WorkoutState } from '@/core/types';
-import { shiftDate } from '@/core/util';
+import { shiftDate, toNum } from '@/core/util';
 import { domId } from '@/ui/html';
 import { ProgControls, Carousel, Chart, LiftPicker } from '@/ui/components/Charts';
+import { Sparkline } from '@/ui/components/Sparkline';
 import { wk, currentBW, exVideo, displayExercise, exSwap, workoutActions, loadWorkout } from '@/ui/actions';
 import { DATA } from '@/core/data/index';
 import { wkLoaded, wkDate, wkSplit, wkSplitTouched, wkDeload, wkShowAll, wkProgOpen, activeExercise, awayMode, editingSet, progPeriod, progLift, dataRev, notPending } from '@/ui/store';
@@ -541,8 +543,85 @@ function SetLine({ state, label, val, trailing }: { state: 'done' | 'now' | 'up'
   );
 }
 
+function liftRepPrs(state: WorkoutState, exercise: string, upToDate: string): Array<{ reps: number; weight: number }> {
+  const best = new Map<number, number>();
+  for (const d of exerciseDates(state, exercise)) {
+    if (d > upToDate) continue;
+    for (const s of setsOn(state, exercise, d)) {
+      if (s.type === 'warm' || s.type === 'cardio') continue;
+      const w = toNum(s.weight);
+      const r = toNum(s.reps);
+      if (w > 0 && r > 0 && w > (best.get(r) ?? 0)) best.set(r, w);
+    }
+  }
+  return [...best.entries()]
+    .sort(([a], [b]) => a - b)
+    .filter(([r]) => r >= 3 && r <= 20)
+    .slice(0, 3)
+    .map(([reps, weight]) => ({ reps, weight }));
+}
+
+function WorkoutTelemetry({ state, date, trend }: { state: WorkoutState; date: string; trend: WeekScore[] }) {
+  const bench = selectLiftTelemetry(state, 'Bench Press', date);
+  const benchGoal = toNum(state.settings?.benchGoal) || 150;
+  const bw = toNum(currentBW() as number, 0);
+  const activeTrend = trend.some((w) => w.label !== 'rest');
+  if (!bench && !activeTrend) return null;
+  const curWk = trend[trend.length - 1];
+  const benchPct = bench ? Math.min(100, Math.round((bench.level / benchGoal) * 100)) : 0;
+
+  return (
+    <div class="wk-tele">
+      {bench && (
+        <div class="panel" style="margin-top:0;padding:var(--sp-3) var(--sp-4)">
+          <div class="traj-top">
+            <div>
+              <span class="m-label">Bench Target · Est. Max</span>
+              <div class="traj-kpi" style="margin-top:2px">{bench.level}<small>/ {benchGoal} lb</small></div>
+            </div>
+            {bench.delta != null && (
+              <span class={`traj-delta ${bench.delta > 0 ? 'up' : bench.delta < 0 ? 'down' : ''}`}>
+                {bench.delta >= 0 ? '+' : ''}{bench.delta} lb · {bench.window === '4w' ? '4 wks' : 'vs prior'}
+              </span>
+            )}
+          </div>
+          <div class="m-progress" style="margin-top:var(--sp-2)">
+            <div class="m-progress-fill" style={{ '--m-progress': `${benchPct}%`, background: 'var(--ok)' }} />
+          </div>
+          <div class="traj-foot" style="margin-top:var(--sp-2)">
+            <span>{benchPct}% to goal</span>
+            <span>{bw > 0 ? `${(bench.level / bw).toFixed(2)}× bodyweight` : 'Estimated 1-rep peak'}</span>
+          </div>
+        </div>
+      )}
+      {activeTrend && curWk && (
+        <div class="panel" style="margin-top:0;padding:var(--sp-3) var(--sp-4)">
+          <div class="traj-top">
+            <div>
+              <span class="m-label">8-Week Consistency</span>
+              <div class="traj-kpi" style="margin-top:2px">{fmtScore(curWk.score)}<small>{curWk.sessions} of {curWk.planned} days</small></div>
+            </div>
+            <GradeChip grade={curWk.label} />
+          </div>
+          <div class="wk-bars-8" aria-label="8-week execution trend">
+            {trend.map((w, i) => (
+              <span
+                key={w.monday}
+                class={i === trend.length - 1 ? 'cur' : (w.score ?? 0) >= 0.85 ? 'hi' : ''}
+                style={{ height: `${Math.max(8, Math.round((w.score ?? 0) * 100))}%` }}
+                title={`${fmtMD(w.monday)}: ${fmtScore(w.score)}`}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** A tappable exercise card in the list/grid. Tapping opens the full-screen detail. */
-function ExerciseCardFace({ vm, exercise, grade }: { vm: VM; exercise: string; grade?: Grade | null }) {
+function ExerciseCardFace({ state, vm, exercise, grade }: { state: WorkoutState; vm: VM; exercise: string; grade?: Grade | null }) {
+  const active = awayMode.value && exSwap(exercise) ? exSwap(exercise)! : exercise;
   const plan: Any = vm.plans[exercise] ?? null;
   const performed: Any[] = vm.performed[exercise] ?? [];
   const complete = vm.completed[exercise] === true;
@@ -566,6 +645,7 @@ function ExerciseCardFace({ vm, exercise, grade }: { vm: VM; exercise: string; g
   const showCount = !!plan && !plan.cardio && performed.length === 0;
   const swapped = awayMode.value && !!exSwap(exercise); // showing the dumbbell alternate → no barbell glyph
   const topSpec = !swapped && plan && !plan.cardio ? platesFor(exercise, plan.top.weight) : null;
+  const tele = !isCard ? selectLiftTelemetry(state, active, vm.date) : null;
 
   return (
     <div class={'ex' + (complete ? ' done' : '')}>
@@ -589,6 +669,24 @@ function ExerciseCardFace({ vm, exercise, grade }: { vm: VM; exercise: string; g
           </div>
         </div>
         {topSpec?.loadable ? <Barbell spec={topSpec} mini /> : null}
+        {tele && tele.points.length >= 2 && (
+          <div class="ex-spark">
+            <div style="width:52px">
+              <Sparkline
+                values={tele.points.slice(-5)}
+                color={tele.delta != null && tele.delta < 0 ? 'var(--danger)' : tele.delta != null && tele.delta > 0 ? 'var(--ok)' : 'var(--accent)'}
+                height={18}
+                fill={false}
+              />
+            </div>
+            <span class="ex-spark-v">{tele.level} {unitOf(active)} {tele.kind === 'e1rm' ? 'est. max' : 'top'}</span>
+            {tele.delta != null && (
+              <span class="ex-spark-d" style={{ color: tele.delta > 0 ? 'var(--ok)' : tele.delta < 0 ? 'var(--danger)' : 'var(--ink-3)' }}>
+                {tele.delta > 0 ? `+${tele.delta}` : tele.delta === 0 ? 'even' : tele.delta}
+              </span>
+            )}
+          </div>
+        )}
         <svg class="ex-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
           <path d="M9 6l6 6-6 6" />
         </svg>
@@ -649,7 +747,7 @@ function PastSetRow({ date, s }: { date: string; s: Any }) {
 }
 
 /** The full-screen logging view for one exercise, with a back link and a switcher to the others. */
-function ExerciseDetail({ vm, o, exercise, exercises, grade = null }: { vm: VM; o: WorkoutViewOptions; exercise: string; exercises: string[]; grade?: Grade | null }) {
+function ExerciseDetail({ state, vm, o, exercise, exercises, grade = null }: { state: WorkoutState; vm: VM; o: WorkoutViewOptions; exercise: string; exercises: string[]; grade?: Grade | null }) {
   // In Away mode the sets/plan/completion live under the dumbbell substitute (the same
   // identity LogInput logs under). Every per-slot control must key off THAT name, not
   // the gym-slot prop, or it silently no-ops / edits the wrong lift.
@@ -658,6 +756,8 @@ function ExerciseDetail({ vm, o, exercise, exercises, grade = null }: { vm: VM; 
   const performed: Any[] = vm.performed[exercise] ?? [];
   const complete = vm.completed[exercise] === true;
   const rest = o.restSeconds[exercise];
+  const tele = !plan?.cardio ? selectLiftTelemetry(state, active, vm.date) : null;
+  const prs = !plan?.cardio ? liftRepPrs(state, active, vm.date) : [];
   // Plate glyph follows the *current* set being logged (warmup vs top), not the top set.
   const setWeights: number[] =
     plan && !plan.cardio
@@ -781,6 +881,38 @@ function ExerciseDetail({ vm, o, exercise, exercises, grade = null }: { vm: VM; 
         ) : null}
         {ph && <PlateBar spec={ph} />}
         {body}
+        <FormAndProgressionGuide exercise={active} plan={plan} />
+        {tele && (
+          <div class="panel" style="margin:var(--sp-2) 0 var(--sp-3);padding:var(--sp-3) var(--sp-4)">
+            <div class="traj-top" style="align-items:baseline">
+              <span class="m-label">{tele.kind === 'e1rm' ? 'Estimated 1-Rep Max' : 'Top Working Weight'}</span>
+              <span class="m-num" style="font-size:var(--fs-2);font-weight:600">
+                {tele.level} {unitOf(active)}
+                {tele.delta != null && (
+                  <span class={`traj-delta ${tele.delta > 0 ? 'up' : tele.delta < 0 ? 'down' : ''}`} style="margin-left:6px">
+                    {tele.delta >= 0 ? '+' : ''}{tele.delta} {unitOf(active)} · {tele.window === '4w' ? '4 wks' : 'vs prior'}
+                  </span>
+                )}
+              </span>
+            </div>
+            <p class="tele-sub">
+              {tele.kind === 'e1rm'
+                ? 'Estimated single-repetition maximum calculated from your recent heavy working sets.'
+                : 'Heaviest working load lifted per session across your recent workouts.'}
+            </p>
+            {tele.points.length >= 2 && <div style="margin-top:var(--sp-2)"><Sparkline values={tele.points} color="var(--accent)" height={44} /></div>}
+            {prs.length > 0 && (
+              <div class="pr-strip">
+                {prs.map((pr) => (
+                  <div class="pr-cell" key={pr.reps}>
+                    <span class="m-label">Best · {pr.reps} reps</span>
+                    <div class="v">{pr.weight} {unitOf(active)}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <div class="more">
         <a href={o.videoUrl(exercise)} target="_blank" rel="noopener">▶ How&nbsp;to</a>
         {plan && !plan.cardio && (
@@ -854,13 +986,15 @@ export function WorkoutView() {
     const sp = exerciseSplit(W, active, DEFAULT_CONFIG);
     const dv = selectWorkoutView(W, date, today, { deload: wkDeload.value, split: sp === 'upper' || sp === 'lower' ? sp : 'all', away }, DEFAULT_CONFIG);
     if (dv.exercises.includes(active)) {
-      return <ExerciseDetail vm={dv} o={o} exercise={active} exercises={dv.exercises} grade={gradeFor(active, dv)} />;
+      return <ExerciseDetail state={W} vm={dv} o={o} exercise={active} exercises={dv.exercises} grade={gradeFor(active, dv)} />;
     }
   }
   return (
     <>
       <PageHead title="Workout" />
       <WeekStrip state={W} today={today} selected={date} sundayFullBody={sundayFullBody} />
+      <WorkoutTelemetry state={W} date={date < today ? date : today} trend={trend} />
+      <ProgressionPrimer />
 
       {isRest ? (
         <RestDay date={date} today={today} vm={vm} o={o} />
@@ -894,7 +1028,7 @@ export function WorkoutView() {
                 <>
                   <div class="wkgroup-h">{loc === 'Home' ? 'Home gym' : 'Life Time · any order, Lat Pulldown and Leg Press first if free, Treadmill last'}</div>
                   <div class="exgrid">
-                    {list.map((ex) => <ExerciseCardFace vm={vm} exercise={ex} grade={gradeFor(ex)} />)}
+                    {list.map((ex) => <ExerciseCardFace state={W} vm={vm} exercise={ex} grade={gradeFor(ex)} />)}
                   </div>
                 </>
               );
@@ -902,7 +1036,7 @@ export function WorkoutView() {
           ) : (
             <div class="exgrid">
               {vm.exercises.map((ex) => (
-                <ExerciseCardFace vm={vm} exercise={ex} grade={gradeFor(ex)} />
+                <ExerciseCardFace state={W} vm={vm} exercise={ex} grade={gradeFor(ex)} />
               ))}
             </div>
           )}
@@ -919,7 +1053,7 @@ export function WorkoutView() {
                 {/* A 'both'/cardio (or 'other') lift qualifies for both splits — it's
                     already in today's grid, so exclude it here to avoid a double card. */}
                 {otherVm.exercises.filter((ex) => !vm.exercises.includes(ex)).map((ex) => (
-                  <ExerciseCardFace vm={otherVm} exercise={ex} grade={gradeFor(ex, otherVm)} />
+                  <ExerciseCardFace state={W} vm={otherVm} exercise={ex} grade={gradeFor(ex, otherVm)} />
                 ))}
               </div>
             </>

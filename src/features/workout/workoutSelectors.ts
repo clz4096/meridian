@@ -1762,3 +1762,111 @@ export const selectWorkoutView = indexed(function selectWorkoutView(
     estimate: estimateSession(state, exercises, date, overrides, config),
   };
 });
+
+export interface LiftTelemetry {
+  /** 'e1rm' for strength/medium-rep lifts (hi <= 12); 'top' for high-rep isolation/machines. */
+  kind: 'e1rm' | 'top';
+  /** Up to 8 chronological session points up to `upToDate` (rounded). */
+  points: number[];
+  /** Current level (rounded): post-layoff `trueLevel` for e1rm lifts, or latest working weight for high-rep lifts. */
+  level: number;
+  /** Change from baseline (`delta` rounded), or null when fewer than 2 sessions exist. */
+  delta: number | null;
+  /** '4w' when compared to a session 14–42d before `upToDate`; otherwise 'vs prior'. */
+  window: '4w' | 'vs prior';
+}
+
+/**
+ * Pure lift telemetry shared by Today and Workout: separates heavy strength lifts (`e1rm`)
+ * from high-rep isolation machines (`top` weight), excludes Bench Day B technique days,
+ * resets `trueLevel` smoothing across > LAYOFF_DAYS gaps, and only labels a delta `"4w"`
+ * when a real session sits near the 4-week mark.
+ */
+export function selectLiftTelemetry(
+  state: WorkoutState,
+  exercise: string,
+  upToDate: string,
+): LiftTelemetry | null {
+  const allDates = exerciseDates(state, exercise);
+  const datesUpTo = allDates.filter((d) => d <= upToDate);
+  if (datesUpTo.length === 0) return null;
+
+  const isBench = exercise === 'Bench Press';
+  let dates = datesUpTo;
+  if (isBench) {
+    const heavy: string[] = [];
+    let lastHeavyW = 0;
+    for (const d of datesUpTo) {
+      const top = topSetOf(setsOn(state, exercise, d));
+      const w = top ? toNum(top.weight) : 0;
+      const isPlannedLight = inProgram(d) && benchDay(allDates, d) === 'B';
+      // Filter Day B only when the weight actually looks like an ~85% technique day.
+      if (isPlannedLight && lastHeavyW > 0 && w > 0 && w < lastHeavyW * 0.92) continue;
+      heavy.push(d);
+      if (w > 0) lastHeavyW = w;
+    }
+    if (heavy.length > 0) dates = heavy;
+  }
+
+  const hi = REP_RANGE[exercise]?.hi ?? 12;
+  const kind: 'e1rm' | 'top' = hi > 12 ? 'top' : 'e1rm';
+
+  const series: Array<{ date: string; val: number }> = [];
+  for (const d of dates) {
+    const sets = setsOn(state, exercise, d);
+    const top = topSetOf(sets);
+    let val = 0;
+    if (kind === 'top') {
+      val = top ? toNum(top.weight) : 0;
+    } else {
+      val = sessionE1rm(sets);
+      if (val <= 0 && top) val = e1rm(toNum(top.weight), toNum(top.reps));
+    }
+    if (val > 0) series.push({ date: d, val });
+  }
+  if (series.length === 0) return null;
+
+  let stretchStart = 0;
+  for (let i = series.length - 1; i > 0; i--) {
+    if (dayGap(series[i - 1]!.date, series[i]!.date) > LAYOFF_DAYS) {
+      stretchStart = i;
+      break;
+    }
+  }
+  const stretch = series.slice(stretchStart);
+  const rawLevel =
+    kind === 'e1rm'
+      ? trueLevel(stretch.slice(-3).map((p) => p.val)) || stretch[stretch.length - 1]!.val
+      : stretch[stretch.length - 1]!.val;
+  const level = Math.round(rawLevel);
+
+  let delta: number | null = null;
+  let window: '4w' | 'vs prior' = 'vs prior';
+  if (series.length >= 2) {
+    const latestDate = series[series.length - 1]!.date;
+    const target4w = shiftDate(upToDate, -28);
+    const in4w = series.slice(0, -1).filter((p) => {
+      const age = dayGap(p.date, upToDate);
+      return age >= 14 && age <= 42;
+    });
+    if (in4w.length > 0 && dayGap(latestDate, upToDate) <= 42) {
+      const prior = in4w.reduce((best, p) =>
+        Math.abs(dayGap(p.date, target4w)) < Math.abs(dayGap(best.date, target4w)) ? p : best,
+      );
+      delta = level - Math.round(prior.val);
+      window = '4w';
+    } else {
+      const prev = series[series.length - 2]!;
+      delta = level - Math.round(prev.val);
+      window = 'vs prior';
+    }
+  }
+
+  return {
+    kind,
+    points: series.slice(-8).map((p) => Math.round(p.val)),
+    level,
+    delta,
+    window,
+  };
+}

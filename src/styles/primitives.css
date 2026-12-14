@@ -13,9 +13,9 @@
   font-size: var(--fs-label);
   line-height: var(--lh-2);
   font-weight: var(--fw-semibold);
-  font-variant-caps: all-small-caps;
+  text-transform: uppercase;
   letter-spacing: var(--ls-caps);
-  color: var(--ink-2);
+  color: var(--ink-3);
 }
 
 /* Numbers that change or line up in columns must not jitter. */
@@ -38,7 +38,7 @@
 /* ---------- containers ---------- */
 
 .m-card {
-  background: var(--surface);
+  background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface) 32%);
   border: var(--hairline) solid var(--rule);
   border-radius: var(--r-3);
   box-shadow: var(--shadow-1);
@@ -196,13 +196,13 @@ button.m-card:active {
   gap: var(--sp-1);
   min-height: 28px;
   padding: 0 var(--sp-3);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-1);
   background: var(--peach);
   color: var(--ink);
   font-size: var(--fs-1);
   font-weight: var(--fw-medium);
   line-height: 1;
-  border: var(--hairline) solid transparent;
+  border: var(--hairline) solid var(--rule);
 }
 .m-chip-sand {
   background: var(--sand);
@@ -278,8 +278,8 @@ button.m-chip[aria-pressed='true'] {
    The visible "2 of 13" text sits next to the bar, so the bar itself is supplementary. */
 .m-progress {
   position: relative;
-  height: 6px;
-  border-radius: var(--r-pill);
+  height: 4px;
+  border-radius: var(--r-1);
   background: var(--track);
   overflow: hidden;
 }

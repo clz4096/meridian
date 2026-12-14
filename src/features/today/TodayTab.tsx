@@ -11,7 +11,13 @@ import { useEffect } from 'preact/hooks';
 import { dstr } from '@/app/bootstrap';
 import { dataRev, clockMinute, notPending, type Tab } from '@/ui/store';
 import type { HubKey, HubStat } from '@/ui/hubTypes';
-import { core, hubStats, openSection, todosActions, tickClock } from '@/ui/actions';
+import { core, hubStats, openSection, todosActions, tickClock, wk, sg } from '@/ui/actions';
+import { currentWeight, bodyweightSlope, dailyCalories } from '@/features/meal/bodySelectors';
+import { resolveTargets } from '@/features/meal/mealSelectors';
+import { selectLiftTelemetry } from '@/features/workout/workoutSelectors';
+import { bodyweightSeries } from '@/ui/charts/progress';
+import { shiftDate, toNum } from '@/core/util';
+import { Sparkline } from '@/ui/components/Sparkline';
 import { dueTodos } from '@/features/todos/todosSelectors';
 import { afterLargestPaint } from '@/core/telemetry';
 import type { PathId, PathSummary } from '@/features/paths/types';
@@ -62,11 +68,109 @@ export function TodayView() {
   return (
     <div class="td-root">
       <WeatherBlock />
+      <Trajectories />
       <ReadingBlock />
       <Studies />
       <YourDay />
       <Elsewhere />
     </div>
+  );
+}
+
+function Trajectories() {
+  const today = dstr();
+  const W = wk();
+  const G = sg();
+
+  const bwPts = bodyweightSeries(W, 'day').slice(-14).map((p) => p.value);
+  const bwCur = currentWeight(W.bw ?? {}, today);
+  const bwSlope = bodyweightSlope(W.bw ?? {}, today);
+  const bwGoal = toNum(W.settings?.bwGoal) || null;
+  const bwDeltaTxt =
+    bwSlope != null ? `${bwSlope >= 0 ? '+' : ''}${bwSlope.toFixed(1)} lb/wk` : bwPts.length >= 2 ? `${(bwPts[bwPts.length - 1]! - bwPts[0]!) >= 0 ? '+' : ''}${(bwPts[bwPts.length - 1]! - bwPts[0]!).toFixed(1)} lb` : 'No trend';
+  const bwTone = bwSlope != null ? (bwSlope >= 0.4 ? 'up' : bwSlope < 0 ? 'down' : 'warn') : '';
+
+  const bench = selectLiftTelemetry(W, 'Bench Press', today);
+  const benchGoal = toNum(W.settings?.benchGoal) || 150;
+  const bwGoalDiff = bwCur != null && bwGoal ? Math.round((bwCur - bwGoal) * 10) / 10 : null;
+
+  const targets = resolveTargets(G.settings);
+  const fuelDays = Array.from({ length: 7 }, (_, i) => {
+    const d = shiftDate(today, i - 6);
+    const cal = dailyCalories(G, d);
+    const cls = cal <= 0 ? '' : cal >= targets.dailyCalories ? 'surplus' : cal >= targets.maintenance ? 'maint' : 'low';
+    const pct = targets.dailyCalories > 0 ? Math.min(100, Math.round((cal / targets.dailyCalories) * 100)) : 0;
+    return { d, cal, cls, pct, lbl: new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'narrow' }) };
+  });
+  const onTarget = fuelDays.filter((x) => x.cal >= targets.maintenance).length;
+
+  return (
+    <section class="td-block" aria-label="Live trajectories">
+      <div class="m-section">
+        <span class="m-label">Live trajectories</span>
+        <span class="m-label m-num">2 to 4 week trends</span>
+      </div>
+      <div class="traj-grid">
+        <button type="button" class="m-card traj-card" onClick={() => openSection('meal')}>
+          <div class="traj-top">
+            <div>
+              <span class="m-label">Bodyweight</span>
+              <div class="traj-kpi">{bwCur != null ? bwCur.toFixed(1) : '—'}<small>lb</small></div>
+            </div>
+            <span class={`traj-delta ${bwTone}`}>{bwDeltaTxt}</span>
+          </div>
+          {bwPts.length > 0 && (
+            <Sparkline
+              values={bwPts}
+              color={bwTone === 'down' ? 'var(--danger)' : bwTone === 'up' ? 'var(--ok)' : 'var(--accent)'}
+              height={34}
+            />
+          )}
+          <div class="traj-foot">
+            <span>{bwGoal ? `Goal ${bwGoal} lb` : 'No goal set'}</span>
+            <span>{bwGoalDiff != null ? (bwGoalDiff < 0 ? `${Math.abs(bwGoalDiff)} lb to go` : bwGoalDiff === 0 ? 'At goal' : `+${bwGoalDiff} lb above`) : 'Open Food'}</span>
+          </div>
+        </button>
+
+        <button type="button" class="m-card traj-card" onClick={() => openSection('workout')}>
+          <div class="traj-top">
+            <div>
+              <span class="m-label">Bench max (est.)</span>
+              <div class="traj-kpi">{bench ? bench.level : '—'}<small>lb</small></div>
+            </div>
+            <span class={`traj-delta ${bench?.delta != null ? (bench.delta > 0 ? 'up' : bench.delta < 0 ? 'down' : '') : 'sig'}`}>
+              {bench?.delta != null ? `${bench.delta >= 0 ? '+' : ''}${bench.delta} lb · ${bench.window === '4w' ? '4 wks' : 'vs prior'}` : 'Track'}
+            </span>
+          </div>
+          {bench && bench.points.length > 0 && (
+            <Sparkline
+              values={bench.points}
+              color={bench.delta != null && bench.delta < 0 ? 'var(--danger)' : 'var(--ok)'}
+              height={34}
+            />
+          )}
+          <div class="traj-foot">
+            <span>Goal {benchGoal} lb</span>
+            <span>{bench ? `${Math.min(100, Math.round((bench.level / benchGoal) * 100))}%` : 'Open Workout'}</span>
+          </div>
+        </button>
+      </div>
+
+      <div class="m-card" style="margin-top:var(--sp-3);padding:var(--sp-3) var(--sp-4)">
+        <div class="traj-top" style="align-items:center">
+          <span class="m-label">7-Day Fuel Adherence</span>
+          <span class="m-num" style="font-size:var(--fs-1);color:var(--ink-2)">{onTarget}/7 at maintenance+ · target {targets.dailyCalories}</span>
+        </div>
+        <div class="adh-bars" style="height:44px;padding-top:var(--sp-2)">
+          {fuelDays.map((x) => (
+            <div class="adh-col" key={x.d}>
+              <div class={`adh-bar ${x.cls}`} style={{ height: `${Math.max(8, x.pct)}%` }} />
+              <span class="adh-l">{x.lbl}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 

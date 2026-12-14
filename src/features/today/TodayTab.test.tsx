@@ -10,6 +10,7 @@ import { TodayView, PATH_MODS } from '@/features/today/TodayTab';
 import { papersMod } from '@/features/today/ReadingBlock';
 import { clockTime, page, writeSaved } from '@/features/today/lazyContent';
 import * as actions from '@/ui/actions';
+import { shiftDate } from '@/core/util';
 import { appState, dstr } from '@/app/bootstrap';
 import { weather, currentTab } from '@/ui/store';
 import type { PathSummary } from '@/features/paths/types';
@@ -238,5 +239,23 @@ describe('Today path cards', () => {
       'math',
       'cs',
     ]);
+  });
+
+  it('shows inline Bodyweight, Bench e1RM, and 7-day fuel trajectories without breaking the h1/h2 contract', () => {
+    holdLazy();
+    const today = dstr();
+    const W = actions.wk() as any;
+    W.bw = { [shiftDate(today, -7)]: 116, [today]: 114 };
+    W.days = {
+      '2026-12-01': [{ id: 'b1', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 120, reps: 5 }],
+      '2026-12-08': [{ id: 'b2', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 125, reps: 5 }],
+    };
+    const G = actions.sg() as any;
+    G.days = { [today]: [{ id: 'm1', name: 'Dinner', cal: 2260, protein: 160 }] };
+    const { container, getByText } = render(<TodayView />);
+    expect(getByText('Live trajectories')).toBeTruthy();
+    expect(getByText('114.0')).toBeTruthy();
+    expect(container.querySelectorAll('.m-spark').length).toBeGreaterThanOrEqual(2);
+    expect(container.querySelectorAll('.adh-col').length).toBe(7);
   });
 });

@@ -14,7 +14,7 @@ import { checkVariant, parseVariants, resolveToken, scoreVariant, SERIES, simula
 const ROOT = resolve(import.meta.dirname, '..');
 const css = readFileSync(join(ROOT, 'src/styles/tokens.css'), 'utf8');
 const variants = parseVariants(css);
-const NAMES = { a: 'A, Cream and Coral (default)', b: 'B, Ember' };
+const NAMES = { a: 'A, Titanium & Carbon (default)', b: 'B, Obsidian Telemetry' };
 
 const f2 = (n) => n.toFixed(2);
 let failures = 0;
