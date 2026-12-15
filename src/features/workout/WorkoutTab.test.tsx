@@ -16,6 +16,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/preact';
 import { WorkoutView } from '@/features/workout/WorkoutTab';
 import tpl from '@/core/data/defaultWorkout.json';
 import { wk, workoutActions } from '@/ui/actions';
+import { dstr } from '@/app/bootstrap';
 import { wkLoaded, wkDate, wkSplit, wkSplitTouched, wkDeload, wkShowAll, activeExercise, awayMode } from '@/ui/store';
 
 beforeEach(() => {
@@ -96,7 +97,7 @@ describe('WorkoutView', () => {
 
   it('in Away mode logSet records under the substitute name (not the machine) and auto-completes at its seeded set count', () => {
     awayMode.value = true;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dstr();
     wkDate.value = today; // a non-past date: completion needs the full prescribed plan
     const W = wk() as any;
     // Leg Press → Goblet Squat. WorkoutTab passes the ACTIVE (sub) name; simulate that.
@@ -131,7 +132,7 @@ describe('WorkoutView', () => {
     // A lower day where an upper lift was also logged. Before this fix only today's
     // split got per-exercise grades, so the upper lifts of a mixed day had none.
     // Today, not a past day: a past day already lists every logged lift in one grid.
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dstr();
     const W = wk() as any;
     W.days[today] = [
       { id: 't1', ex: 'Leg Press', muscle: 'quads', group: 'legs', type: 'top', weight: 210, reps: 8 },
@@ -168,7 +169,7 @@ describe('WorkoutView', () => {
     // The owner's real early history, then today: a partly done upper session (two lifts started).
     const W = wk() as any;
     Object.assign(W.days, JSON.parse(JSON.stringify((tpl as any).days)));
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dstr();
     const src = (tpl as any).days['2026-07-17'] as any[];
     const started = [...new Set(src.map((x) => x.ex))].slice(0, 2) as string[];
     W.days[today] = src.filter((x) => started.includes(x.ex)).map((x, i) => ({ ...x, id: 'td' + i }));
@@ -272,7 +273,7 @@ describe('Logged treadmill', () => {
   it("can be removed and re-entered on today's screen", () => {
     const W = wk() as any;
     W.days['2020-01-01'].push({ id: 't0', ex: 'Treadmill', muscle: 'cardio', group: 'cardio', type: 'cardio', weight: 0, reps: 0, mins: 30, dist: 1 });
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dstr();
     wkDate.value = today;
     W.days[today] = [{ id: 't1', ex: 'Treadmill', muscle: 'cardio', group: 'cardio', type: 'cardio', weight: 0, reps: 0, mins: 31, dist: 1.83 }];
     activeExercise.value = 'Treadmill';
