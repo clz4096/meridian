@@ -329,6 +329,8 @@ export interface ExercisePlan {
   warmWhy?: string[];
   /** Bench only: heavy Day A or light Day B. */
   day?: 'A' | 'B';
+  /** True when scaled down to ~85% recovery mode because the lift/half was trained intensely yesterday. */
+  recoveryLight?: boolean;
 }
 
 export interface SessionEstimate {
@@ -343,6 +345,15 @@ export interface SplitSuggestion {
   lastDate: string | null;
   /** true when the requested date itself already has lifting logged */
   logged: boolean;
+  /** true when both upper and lower were trained intensely yesterday (<48h recovery) */
+  restSuggested?: boolean;
+  /** concise plain-English explanation of today's auto-suggestion */
+  reason?: string;
+  /** days elapsed since last intense/regular upper and lower work */
+  upperGapDays?: number | null;
+  lowerGapDays?: number | null;
+  /** intensity grade label of yesterday's session, when relevant */
+  yesterdayGrade?: string | null;
 }
 
 export interface ExerciseTrend {
@@ -358,6 +369,11 @@ export interface WorkoutViewModel {
   split: Split | 'all';
   suggestion: SplitSuggestion;
   exercises: string[];
+  /** exercises omitted to fit the active `timeBudget` */
+  trimmed: string[];
+  /** recovery explanation or <48h heavy-override warning */
+  recoveryWarning: string | null;
+  timeBudget: number | null;
   plans: Record<string, ExercisePlan | null>;
   /** sets actually logged on `date`, per exercise */
   performed: Record<string, WorkoutSet[]>;
@@ -460,6 +476,12 @@ export interface SessionOverrides {
   deload?: Record<string, boolean>;
   /** split the user manually selected, overriding the suggestion */
   split?: Split | 'all';
+  /** maximum session duration in minutes (30 | 45 | 60), or null/undefined for uncapped */
+  timeBudget?: number | null;
+  /** explicitly override <48h light recovery scaling to run full heavy targets */
+  fullIntensity?: boolean;
+  /** exercises trimmed by the active time budget (ignored as 0-scores by dayScore) */
+  trimmedSlots?: ReadonlySet<string>;
   /**
    * Away (home) mode: each machine lift's slot is driven by its dumbbell
    * substitute. `swap` maps gym exercise → sub name; `start` holds each sub's

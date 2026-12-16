@@ -4,10 +4,10 @@
  * tuck behind the ⚙. Ports workoutCharts (app.ts) + renderWorkoutHTML to JSX.
  */
 import { useEffect, useState } from 'preact/hooks';
-import { CUES, LOCATION, SUPERSETS, unitOf, benchDay, blocksToSegs, inProgram, jogSessionsBefore, jogStage, plannedBlocks, totals, walkBreaks, type TreadmillBlocks } from '@/features/workout/program';
+import { CUES, COORDINATOR_FROM, LOCATION, SUPERSETS, unitOf, benchDay, blocksToSegs, inProgram, jogSessionsBefore, jogStage, plannedBlocks, totals, walkBreaks, type TreadmillBlocks } from '@/features/workout/program';
 import { FormAndProgressionGuide, ProgressionPrimer } from '@/features/workout/ExerciseGuide';
 import { TreadmillRun } from '@/features/workout/TreadmillRun';
-import { selectWorkoutView, exerciseDates, restSeconds, inferIncrement, splitOfDate, sortedDates, exerciseSplit, withHistoryIndex, dayScore, weekTrend, canonicalSlot, gradeOf, selectLiftTelemetry, setsOn, type StrengthGrade, type WeekScore } from '@/features/workout/workoutSelectors';
+import { selectWorkoutView, exerciseDates, restSeconds, inferIncrement, splitOfDate, suggestSplit, sortedDates, exerciseSplit, withHistoryIndex, dayScore, weekTrend, canonicalSlot, gradeOf, selectLiftTelemetry, setsOn, type StrengthGrade, type WeekScore } from '@/features/workout/workoutSelectors';
 import type { WorkoutViewOptions } from '@/features/workout/types';
 import { bodyweightGoal, trackedLifts, bodyweightSeries, strengthSeries, volumeSeries, tonnageSeries } from '@/ui/charts/progress';
 import { DEFAULT_CONFIG, type SetType, type ExercisePlan, type Split, type WorkoutState } from '@/core/types';
@@ -17,7 +17,7 @@ import { ProgControls, Carousel, Chart, LiftPicker } from '@/ui/components/Chart
 import { Sparkline } from '@/ui/components/Sparkline';
 import { wk, currentBW, exVideo, displayExercise, exSwap, workoutActions, loadWorkout } from '@/ui/actions';
 import { DATA } from '@/core/data/index';
-import { wkLoaded, wkDate, wkSplit, wkSplitTouched, wkDeload, wkShowAll, wkProgOpen, activeExercise, awayMode, editingSet, progPeriod, progLift, dataRev, notPending } from '@/ui/store';
+import { wkLoaded, wkDate, wkSplit, wkSplitTouched, wkTimeBudget, wkFullIntensity, wkDeload, wkShowAll, wkProgOpen, activeExercise, awayMode, editingSet, progPeriod, progLift, dataRev, notPending } from '@/ui/store';
 import { dstr, dateLabel } from '@/app/bootstrap';
 import { host } from '@/ui/host';
 import { PageHead } from '@/ui/components/PageHead';
@@ -134,6 +134,37 @@ const weekPlan = withHistoryIndex(function weekPlan(state: WorkoutState, days: s
   const plan: Record<string, PlanDay> = {};
   days.forEach((date, i) => {
     const logged = splitOfDate(state, date, DEFAULT_CONFIG); // what you actually did
+    if (date >= COORDINATOR_FROM) {
+      if (logged) {
+        plan[date] = { split: logged === 'upper' || logged === 'lower' ? logged : 'full', done: true, rest: false };
+        if (logged === 'upper' || logged === 'lower') last = logged;
+        else last = last === 'upper' ? 'lower' : 'upper';
+        return;
+      }
+      if (!PROGRAM_DAYS.includes(i)) {
+        plan[date] = { split: null, done: false, rest: true };
+        return;
+      }
+      if (date < today) {
+        plan[date] = { split: null, done: false, rest: false, missed: true };
+        return;
+      }
+      if (date === today) {
+        const sug = suggestSplit(state, today, DEFAULT_CONFIG);
+        if (sug.restSuggested) {
+          plan[date] = { split: null, done: false, rest: true };
+          return;
+        }
+        const dueSplit: PlanSplit = sug.due === 'upper' || sug.due === 'lower' ? sug.due : 'upper';
+        plan[date] = { split: dueSplit, done: false, rest: false };
+        last = dueSplit;
+        return;
+      }
+      const next: Split = last === 'upper' ? 'lower' : 'upper';
+      plan[date] = { split: next, done: false, rest: false };
+      last = next;
+      return;
+    }
     if (inProgram(date)) {
       // Full-body program: Sun, Mon, Wed, Thu (owner, 2026-10-21). Any logged day is a session.
       if (logged) plan[date] = { split: 'full', done: true, rest: false };
@@ -185,6 +216,7 @@ function weekLabel(days: string[]): string {
 function goToDate(date: string): void {
   wkDate.value = date;
   wkSplitTouched.value = false; // each day starts on its own plan
+  wkFullIntensity.value = false;
   wkShowAll.value = false;
 }
 
@@ -235,20 +267,37 @@ type VM = ReturnType<typeof selectWorkoutView>;
 /** Scheduled rest day. Calm state with an escape hatch to train anyway. */
 function RestDay({ date, today, vm, o }: { date: string; today: string; vm: VM; o: WorkoutViewOptions }) {
   const label = date === today ? 'Today' : o.dateLabel(date);
+  const dueWord = vm.suggestion.due === 'lower' ? 'Lower' : 'Upper';
+  const restMsg = vm.suggestion.restSuggested && vm.suggestion.reason
+    ? vm.suggestion.reason
+    : 'Nothing scheduled — recovery is when the work pays off.';
   return (
     <>
       <div class="todayhd">
-        <div class="todayhd-split">Rest day</div>
+        <div class="todayhd-split">{vm.suggestion.restSuggested ? 'Recovery day' : 'Rest day'}</div>
         <span class="exhead-r">
           <span class="exhead-m">{label}</span>
         </span>
       </div>
       <div class="restday">
-        <div class="restday-t">Rest day</div>
-        <div class="restday-sub">Nothing scheduled — recovery is when the work pays off.</div>
-        <button class="restday-go" onClick={() => workoutActions.changeSplit(vm.suggestion.due)}>
-          Train anyway · {vm.suggestion.due === 'lower' ? 'Lower' : 'Upper'} day →
-        </button>
+        <div class="restday-t">{vm.suggestion.restSuggested ? 'Recovery suggested' : 'Rest day'}</div>
+        <div class="restday-sub">{restMsg}</div>
+        <div class="restday-actions">
+          <button class="restday-go" onClick={() => workoutActions.changeSplit(vm.suggestion.due)}>
+            Train anyway · {dueWord} day →
+          </button>
+          {date >= COORDINATOR_FROM && (
+            <button
+              class="restday-go secondary"
+              onClick={() => {
+                wkFullIntensity.value = false;
+                workoutActions.changeSplit('all');
+              }}
+            >
+              Make it Full body
+            </button>
+          )}
+        </div>
       </div>
     </>
   );
@@ -665,6 +714,7 @@ function ExerciseCardFace({ state, vm, exercise, grade }: { state: WorkoutState;
           <div class="excard-name">
             {displayExercise(exercise)}
             {plan?.deload ? <> <span class="cue deload">deload</span></> : null}
+            {!plan?.deload && plan?.recoveryLight ? <> <span class="cue rec">light · 85%</span></> : null}
             {grade ? <> <GradeChip grade={grade} /></> : null}
           </div>
           <div class="excard-meta">
@@ -978,13 +1028,20 @@ export function WorkoutView() {
   const isRest = !!dp?.rest && !dp?.done && !wkSplitTouched.value;
   const planSplit = dp?.split ?? null;
   const viewSplit = wkSplitTouched.value ? wkSplit.value : planSplit === 'full' ? 'all' : planSplit ?? undefined;
-  const vm = selectWorkoutView(W, date, today, { deload: wkDeload.value, split: viewSplit, away }, DEFAULT_CONFIG);
+  const coordOverrides = {
+    deload: wkDeload.value,
+    split: viewSplit,
+    timeBudget: wkTimeBudget.value,
+    fullIntensity: wkFullIntensity.value,
+    away,
+  };
+  const vm = selectWorkoutView(W, date, today, coordOverrides, DEFAULT_CONFIG);
   const o = buildOptions(W, date, today, { current: currentBW() as number | null, goal: +W.settings.bwGoal || null });
   const showAll = wkShowAll.value;
   // "Show all" reveals the OTHER split (e.g. an upper day shows the lower lifts) in
   // its own labeled group below today's — never mixed in.
   const otherSplit: Split | null = vm.split === 'upper' ? 'lower' : vm.split === 'lower' ? 'upper' : null;
-  const otherAll = otherSplit ? selectWorkoutView(W, date, today, { deload: wkDeload.value, split: otherSplit, away }, DEFAULT_CONFIG) : null;
+  const otherAll = otherSplit ? selectWorkoutView(W, date, today, { ...coordOverrides, split: otherSplit, timeBudget: null }, DEFAULT_CONFIG) : null;
   // A mixed day: lifts from the other split were logged on this date, so that group is
   // part of the session. Show it (with its grades) without needing "Show all".
   const otherDone = !!otherAll && otherAll.exercises.some((ex) => !vm.exercises.includes(ex) && (otherAll.performed[ex] ?? []).length > 0);
@@ -995,7 +1052,8 @@ export function WorkoutView() {
   const progOpen = wkProgOpen.value;
   // Today: the average of the lifts attempted so far; any other day: the whole session.
   const isToday = date === today;
-  const day = dayScore(W, date, {}, DEFAULT_CONFIG, isToday);
+  const trimmedSlots = vm.trimmed.length > 0 ? new Set(vm.trimmed.map(canonicalSlot)) : undefined;
+  const day = dayScore(W, date, { trimmedSlots }, DEFAULT_CONFIG, isToday);
   // Per-exercise grades for the day's split. Before a lift is started today its
   // skip is not final, so it only shows a grade once logged (or on a past day).
   const daySlots = new Map((day?.exercises ?? []).map((e) => [e.slot, e.score]));
@@ -1012,7 +1070,13 @@ export function WorkoutView() {
   const active = activeExercise.value;
   if (active) {
     const sp = exerciseSplit(W, active, DEFAULT_CONFIG);
-    const dv = selectWorkoutView(W, date, today, { deload: wkDeload.value, split: sp === 'upper' || sp === 'lower' ? sp : 'all', away }, DEFAULT_CONFIG);
+    const dv = selectWorkoutView(
+      W,
+      date,
+      today,
+      { ...coordOverrides, split: sp === 'upper' || sp === 'lower' ? sp : 'all' },
+      DEFAULT_CONFIG,
+    );
     if (dv.exercises.includes(active)) {
       return <ExerciseDetail state={W} vm={dv} o={o} exercise={active} exercises={dv.exercises} grade={gradeFor(active, dv)} />;
     }
@@ -1045,6 +1109,68 @@ export function WorkoutView() {
               </button>
             </span>
           </div>
+          {!vm.isPast && date >= COORDINATOR_FROM && (
+            <div class="panel wk-coord" aria-label="Session coordinator">
+              <div class="wk-coord-row">
+                <div class="wk-coord-pills" role="group" aria-label="Session split">
+                  {([
+                    ['upper', 'Upper'],
+                    ['lower', 'Lower'],
+                    ['all', 'Full body'],
+                  ] as const).map(([key, lbl]) => (
+                    <button
+                      type="button"
+                      key={key}
+                      class={'wk-pill' + (vm.split === key ? ' on' : '')}
+                      aria-pressed={vm.split === key}
+                      onClick={() => workoutActions.changeSplit(key)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div class="wk-coord-pills" role="group" aria-label="Time budget">
+                  {([
+                    [null, 'Open'],
+                    [60, '60m'],
+                    [45, '45m'],
+                    [30, '30m'],
+                  ] as const).map(([mins, lbl]) => (
+                    <button
+                      type="button"
+                      key={lbl}
+                      class={'wk-pill' + (wkTimeBudget.value === mins ? ' on' : '')}
+                      aria-pressed={wkTimeBudget.value === mins}
+                      onClick={() => (wkTimeBudget.value = mins)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div class="wk-coord-meta">
+                <span>
+                  {vm.suggestion.reason ?? 'Balanced double progression.'}
+                </span>
+                <span class="m-num" style="white-space:nowrap">
+                  ~{vm.estimate.minutes} min · {vm.estimate.workingSets} sets
+                </span>
+              </div>
+              {vm.recoveryWarning && (
+                <div class={'wk-rec-warn' + (wkFullIntensity.value ? ' override' : '')}>
+                  <span>{vm.recoveryWarning}</span>
+                  <button
+                    type="button"
+                    class="wk-rec-btn"
+                    aria-pressed={wkFullIntensity.value}
+                    onClick={() => (wkFullIntensity.value = !wkFullIntensity.value)}
+                  >
+                    {wkFullIntensity.value ? 'Use light recovery' : 'Override to full intensity'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {vm.isPast && vm.exercises.length === 0 && (
             <div class="placeholder">{dp?.missed ? `Missed: a planned session on ${o.dateLabel(vm.date)}, nothing logged. It counts as 0 in the week.` : `No workout logged on ${o.dateLabel(vm.date)}.`}</div>
           )}
@@ -1067,6 +1193,23 @@ export function WorkoutView() {
                 <ExerciseCardFace state={W} vm={vm} exercise={ex} grade={gradeFor(ex)} />
               ))}
             </div>
+          )}
+          {vm.trimmed.length > 0 && (
+            <details class="wk-trimmed">
+              <summary>
+                Skipped to fit {vm.timeBudget} min ({vm.trimmed.length}) · Show trimmed lifts
+              </summary>
+              <div class="wk-trimmed-list">
+                {vm.trimmed.map((ex) => (
+                  <button type="button" key={ex} class="setundo" onClick={() => workoutActions.viewExercise(ex)}>
+                    {displayExercise(ex)}
+                  </button>
+                ))}
+                <button type="button" class="setundo" onClick={() => (wkTimeBudget.value = null)}>
+                  Restore full workout
+                </button>
+              </div>
+            </details>
           )}
           {/* On a mixed day the other split's group is part of the session and always shown. */}
           {!vm.isPast && otherSplit && !otherDone && (

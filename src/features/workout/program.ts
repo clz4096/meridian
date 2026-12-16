@@ -183,6 +183,47 @@ export const RESTART_START: Record<string, { weight: number; reps: number }> = {
   'Bicep Curl (Dumbbell)': { weight: 20, reps: 10 },
 };
 
+/**
+ * Adaptive Upper/Lower alternation, <48h recovery scaling, and time coordinator
+ * start on this date so earlier session tests remain unchanged.
+ */
+export const COORDINATOR_FROM = '2026-12-16';
+
+/**
+ * Coordination priority tiers (lower number = kept longest when trimming for a time budget):
+ * 1 = primary compound lifts, 2 = primary single-joint builders, 3 = calves/hips/extra arms, 4 = cardio.
+ */
+export const LIFT_PRIORITY: Record<string, 1 | 2 | 3 | 4> = {
+  'Bench Press': 1,
+  'Dumbbell Floor Press': 1,
+  'Lat Pulldown': 1,
+  'One-Arm Dumbbell Row': 1,
+  'Leg Press': 1,
+  'Goblet Squat': 1,
+  'Bulgarian Split Squat': 1,
+  'Leg Extension': 2,
+  'Leg Extension (Bench)': 2,
+  'Tricep Pushdown (Rope)': 2,
+  'Overhead Dumbbell Extension': 2,
+  'Bicep Curl (Pulley)': 2,
+  'Bicep Curl (Dumbbell)': 3,
+  'Calf Raise (Machine)': 3,
+  'Single-Leg Calf Raise': 3,
+  'Standing Dumbbell Calf Raise': 3,
+  'Hip Abduction': 3,
+  'Cable Hip Abduction': 3,
+  'Standing Side Leg Raise': 3,
+  'Hip Adduction': 3,
+  'Cable Hip Adduction': 3,
+  'Sumo Goblet Squat': 3,
+  Treadmill: 4,
+};
+
+export function liftPriority(exercise: string, cardio = false): 1 | 2 | 3 | 4 {
+  if (cardio) return 4;
+  return LIFT_PRIORITY[exercise] ?? 3;
+}
+
 /** The attachment is set by a numbered level, not pounds (owner, 2026-11-02). */
 const UNITS: Record<string, string> = { 'Leg Extension (Bench)': 'level' };
 

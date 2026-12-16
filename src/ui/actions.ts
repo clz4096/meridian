@@ -314,6 +314,7 @@ export const workoutActions: WorkoutActions = {
   changeDate(which) {
     st.wkDate.value = which === 'today' ? dstr() : shiftDate(st.wkDate.value ?? dstr(), which === 'next' ? 1 : -1);
     st.wkSplitTouched.value = false;
+    st.wkFullIntensity.value = false;
     st.bump();
   },
   changeSplit(split) {

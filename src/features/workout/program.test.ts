@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkoutSet, WorkoutState } from '@/core/types';
-import { buildPlan, dayScore, exerciseSplit, plannedSlots, selectWorkoutView, snapToStack } from './workoutSelectors';
+import { buildPlan, dayScore, exerciseSplit, plannedSlots, selectWorkoutView, snapToStack, suggestSplit } from './workoutSelectors';
 import { HOME_START, benchDay, blocksDoneAt, blocksToSegs, fourMph, fourSegs, fourStage, fourSteps, hrZone, jogStage, maxHr, plannedBlocks, segKcal, stepAt, totals, trueLevel } from './program';
 
 let n = 0;
@@ -225,15 +225,99 @@ describe('bench basis and stack back-offs', () => {
     const lpToday = buildPlan(broken, 'Leg Press', '2026-12-14')!;
     expect(lpToday.top).toEqual({ weight: 120, reps: 8 });
 
-    // After logging heavy Day A on Dec 14, Dec 16 rotates to Day B light (105 x 8).
+    // Back-to-back Dec 15 (<48h after Dec 14 heavy) rotates to Day B light (105 x 8);
+    // whereas Dec 16 (>=48h recovery) stays Day A heavy (125 x 7).
     const afterDayA = state({
       ...broken.days,
       '2026-12-14': [set('Bench Press', 'top', 125, 6)],
     });
-    const benchNext = buildPlan(afterDayA, 'Bench Press', '2026-12-16')!;
-    expect(benchNext.day).toBe('B');
-    expect(benchNext.top).toEqual({ weight: 105, reps: 8 });
-    expect(benchNext.warms.map((w) => w.weight)).toEqual([45, 65]);
+    const benchB2B = buildPlan(afterDayA, 'Bench Press', '2026-12-15')!;
+    expect(benchB2B.day).toBe('B');
+    expect(benchB2B.top).toEqual({ weight: 105, reps: 8 });
+    expect(benchB2B.warms.map((w) => w.weight)).toEqual([45, 65]);
+
+    const benchRested = buildPlan(afterDayA, 'Bench Press', '2026-12-16')!;
+    expect(benchRested.day).toBe('A');
+    expect(benchRested.top).toEqual({ weight: 125, reps: 7 });
+  });
+});
+
+describe('session coordinator & recovery (from 2026-12-16)', () => {
+  const mkFull = () =>
+    state({
+      '2026-12-14': [
+        set('Bench Press', 'top', 125, 6),
+        set('Lat Pulldown', 'top', 90, 8, 'back'),
+        set('Tricep Pushdown (Rope)', 'top', 35, 10, 'triceps'),
+        set('Bicep Curl (Pulley)', 'top', 40, 10, 'biceps'),
+        set('Bicep Curl (Dumbbell)', 'top', 20, 10, 'biceps'),
+        set('Treadmill', 'cardio', 0, 0, 'cardio'),
+      ],
+      '2026-12-15': [
+        set('Leg Press', 'top', 120, 8, 'quads'),
+        set('Leg Extension', 'top', 145, 8, 'quads'),
+        set('Calf Raise (Machine)', 'top', 165, 10, 'calves'),
+        set('Hip Abduction', 'top', 90, 12, 'hips'),
+        set('Hip Adduction', 'top', 95, 12, 'hips'),
+      ],
+    });
+
+  it('auto-suggests Upper after intense Lower yesterday, and Rest after intense Full body yesterday', () => {
+    const W = mkFull();
+    const sWed = suggestSplit(W, '2026-12-16');
+    expect(sWed.due).toBe('upper');
+    expect(sWed.restSuggested).toBe(false);
+    expect(sWed.lowerGapDays).toBe(1);
+
+    const intenseFull = state({
+      ...W.days,
+      '2026-12-16': [
+        set('Bench Press', 'top', 125, 6),
+        set('Lat Pulldown', 'top', 90, 9, 'back'),
+        set('Leg Press', 'top', 120, 9, 'quads'),
+        set('Leg Extension', 'top', 145, 9, 'quads'),
+      ],
+    });
+    const sThu = suggestSplit(intenseFull, '2026-12-17');
+    expect(sThu.restSuggested).toBe(true);
+    expect(sThu.reason).toContain('Both upper and lower');
+  });
+
+  it('scales yesterday muscles to ~85% recovery inside Full body unless overridden with warning', () => {
+    const W = mkFull();
+    const smart = selectWorkoutView(W, '2026-12-16', '2026-12-16', { split: 'all' });
+    expect(smart.plans['Bench Press']?.day).toBe('A');
+    expect(smart.plans['Bench Press']?.recoveryLight).toBe(false);
+    expect(smart.plans['Leg Press']?.recoveryLight).toBe(true);
+    expect(smart.plans['Leg Press']!.top.weight).toBe(100);
+    expect(smart.recoveryWarning).toContain('85% light recovery');
+
+    const forced = selectWorkoutView(W, '2026-12-16', '2026-12-16', { split: 'all', fullIntensity: true });
+    expect(forced.plans['Leg Press']?.recoveryLight).toBe(false);
+    expect(forced.plans['Leg Press']!.top.weight).toBe(120);
+    expect(forced.recoveryWarning).toContain('Heavy override active');
+  });
+
+  it('coordinates exercises under timeBudget while protecting compounds and scoring fairly', () => {
+    const W = mkFull();
+    const full = selectWorkoutView(W, '2026-12-16', '2026-12-16', { split: 'all' });
+    const capped = selectWorkoutView(W, '2026-12-16', '2026-12-16', { split: 'all', timeBudget: 45 });
+    expect(full.estimate.minutes).toBeGreaterThan(45);
+    expect(capped.estimate.minutes).toBeLessThanOrEqual(45);
+    expect(capped.trimmed.length).toBeGreaterThan(0);
+    expect(capped.exercises).toContain('Bench Press');
+    expect(capped.exercises).toContain('Leg Press');
+    expect(capped.trimmed).toContain('Treadmill');
+
+    const timedDone = state({
+      ...W.days,
+      '2026-12-16': capped.exercises.map((ex, i) => ({
+        ...set(ex, 'top', capped.plans[ex]!.top.weight, capped.plans[ex]!.top.reps),
+        id: `td-${i}` as any,
+      })),
+    });
+    const grade = dayScore(timedDone, '2026-12-16', { trimmedSlots: new Set(capped.trimmed) }, undefined, false);
+    expect(grade?.exercises.some((e) => e.slot === 'Hip Adduction')).toBe(false);
   });
 });
 

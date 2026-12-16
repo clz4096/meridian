@@ -34,6 +34,7 @@ import {
   BACKOFFS,
   BAR,
   BENCH_LIGHT,
+  COORDINATOR_FROM,
   HOME_FROM,
   HOME_START,
   LAYOFF_DAYS,
@@ -46,6 +47,7 @@ import {
   hasLifeTime,
   inProgram,
   leftLifeTime,
+  liftPriority,
   sessionE1rm,
   trueLevel,
   weightForReps,
@@ -847,6 +849,74 @@ export function buildPlan(
  * only sessions actually done, so a missed day just pauses the lift. Bench alternates heavy
  * Day A and light Day B by bench sessions done; Day A progresses off the last Day A.
  */
+interface YesterdayContext {
+  date: string;
+  intenseExercises: Set<string>;
+  intenseHalves: Set<Half>;
+  workedLifts: string[];
+  gradeLabel: string | null;
+}
+
+const GRADE_WORD_EN: Record<StrengthGrade | 'new', string> = {
+  strong: 'Strong',
+  moderate: 'Moderate',
+  weak: 'Weak',
+  new: 'New',
+};
+
+/**
+ * Inspect what the lifter actually performed yesterday (`date - 1`):
+ * distinguishes normal/intense sessions from ~85% recovery work so today's
+ * coordinator knows which half needs <48h recovery scaling.
+ */
+function yesterdayWork(state: WorkoutState, date: string, config: ProgressionConfig): YesterdayContext {
+  const yest = shiftDate(date, -1);
+  const intenseExercises = new Set<string>();
+  const intenseHalves = new Set<Half>();
+  const workedLifts: string[] = [];
+
+  for (const ex of loggedExercises(state, yest)) {
+    if (isRetired(ex) || isCardio(state, ex)) continue;
+    const sets = setsOn(state, ex, yest).filter((s) => s.type === 'top' || s.type === 'back');
+    if (sets.length === 0) continue;
+    workedLifts.push(ex);
+
+    const top = topSetOf(sets) ?? heaviestSet(sets);
+    const yW = top ? toNum(top.weight) : 0;
+    const prev = lastSession(state, ex, yest);
+    const prevTop = prev ? topSetOf(prev.sets) ?? heaviestSet(prev.sets) : null;
+    const prevW = prevTop ? toNum(prevTop.weight) : 0;
+    const isLightSet = prevW > 0 && yW > 0 && yW < prevW * 0.9;
+    if (!isLightSet && yW > 0) {
+      intenseExercises.add(ex);
+      const sp = slotSplit(state, canonicalSlot(ex), config);
+      if (sp === 'upper' || sp === 'lower') intenseHalves.add(sp);
+    }
+  }
+
+  let gradeLabel: string | null = null;
+  if (workedLifts.length > 0 && yest >= RESTART_FROM) {
+    const ds = dayScore(state, yest, {}, config, false);
+    if (ds) gradeLabel = GRADE_WORD_EN[ds.label];
+  }
+  return { date: yest, intenseExercises, intenseHalves, workedLifts, gradeLabel };
+}
+
+function isLiftWorkedYesterday(
+  state: WorkoutState,
+  exercise: string,
+  date: string,
+  config: ProgressionConfig,
+  yCtx?: YesterdayContext,
+): { matched: boolean; halfLabel: 'Upper' | 'Lower' | null; yest: string } {
+  const ctx = yCtx ?? yesterdayWork(state, date, config);
+  const sp = slotSplit(state, canonicalSlot(exercise), config);
+  const halfLabel = sp === 'lower' ? 'Lower' : sp === 'upper' ? 'Upper' : null;
+  const matched =
+    ctx.intenseExercises.has(exercise) || ((sp === 'upper' || sp === 'lower') && ctx.intenseHalves.has(sp));
+  return { matched, halfLabel, yest: ctx.date };
+}
+
 function programPlan(
   state: WorkoutState,
   exercise: string,
@@ -857,25 +927,58 @@ function programPlan(
   const range = REP_RANGE[exercise]!;
   const allDates = exerciseDates(state, exercise);
   const isReset = date >= RESTART_FROM;
+  const isCoord = date >= COORDINATOR_FROM;
   const isBench = exercise === 'Bench Press';
   const resetDates = isReset ? allDates.filter((d) => d >= RESTART_FROM) : allDates;
   const dates = resetDates.filter((d) => d < date);
   const benchDates = isReset && isBench ? resetDates : allDates;
-  const day = isBench ? benchDay(benchDates, date) : undefined;
-  const isLight = (d: string): boolean => isBench && inProgram(d) && benchDay(benchDates, d) === 'B';
+
+  const lastPriorBench = dates.length > 0 ? dates[dates.length - 1]! : null;
+  const benchLightAt = (d: string): boolean => {
+    if (!isBench || !inProgram(d)) return false;
+    if (d < COORDINATOR_FROM) return benchDay(benchDates, d) === 'B';
+    const idx = benchDates.indexOf(d);
+    if (idx <= 0) return false;
+    const prevD = benchDates[idx - 1]!;
+    if (dayGap(prevD, d) > 1) return false;
+    const curTop = topSetOf(setsOn(state, exercise, d));
+    const prevTop = topSetOf(setsOn(state, exercise, prevD));
+    return !!curTop && !!prevTop && toNum(curTop.weight) < toNum(prevTop.weight) * 0.92;
+  };
+
+  let day: 'A' | 'B' | undefined;
+  if (isBench) {
+    if (!isCoord) {
+      day = benchDay(benchDates, date);
+    } else if (overrides.fullIntensity || !lastPriorBench) {
+      day = 'A';
+    } else {
+      day = dayGap(lastPriorBench, date) <= 1 && !benchLightAt(lastPriorBench) ? 'B' : 'A';
+    }
+  }
+  const isLight = (d: string): boolean => benchLightAt(d);
 
   if (dates.length === 0) {
     if (isReset && isBench) {
-      // Seed off yesterday's Life Time light ramp (2026-12-13: 125 x 5) -> today starts as Day A (heavy).
+      // Seed off yesterday's Life Time light ramp (2026-12-13: 125 x 5) -> starts as Day A (heavy).
     } else if (isReset && RESTART_START[exercise] && (hasLifeTime(date) || !HOME_START[exercise])) {
       const start = RESTART_START[exercise]!;
+      const rec =
+        isCoord && !overrides.fullIntensity
+          ? isLiftWorkedYesterday(state, exercise, date, config)
+          : { matched: false, halfLabel: null, yest: shiftDate(date, -1) };
+      const scaledW = snapToStack(exercise, roundTo(start.weight * 0.85, inferIncrement(state, exercise, config)), state);
+      const effectiveStart = rec.matched && scaledW > 0 ? { weight: scaledW, reps: start.reps } : start;
       return seedStartPlan(
         state,
         exercise,
-        start,
-        `Fresh baseline calibrated for 117 lb bodyweight: start at ${start.weight} × ${start.reps} with 1–2 reps in reserve. Reach ${range.hi} reps cleanly to earn the next jump.`,
+        effectiveStart,
+        rec.matched
+          ? `Light recovery (~85%): ${rec.halfLabel ?? 'Muscle'} worked intensely yesterday (${rec.yest.slice(5)}). Keep 2–3 reps in reserve; override above for full intensity.`
+          : `Fresh baseline calibrated for 117 lb bodyweight: start at ${start.weight} × ${start.reps} with 1–2 reps in reserve. Reach ${range.hi} reps cleanly to earn the next jump.`,
         config,
-        true,
+        !rec.matched,
+        rec.matched,
       );
     } else {
       return homeStartPlan(state, exercise, config);
@@ -946,16 +1049,22 @@ function programPlan(
         warmWhy.push(c.why);
       }
     }
+    const backs = [{ weight, reps }, { weight, reps }];
     return {
       exercise, cardio: false, warms, top: { weight, reps },
-      backs: [{ weight, reps }, { weight, reps }],
+      backs: isCoord ? backs.slice(0, 1) : backs,
       bumped: false, deload: false, autoDeload: false,
+      recoveryLight: isCoord,
       repHigh: BENCH_LIGHT.hi, targetReps: BENCH_LIGHT.hi, repLow: BENCH_LIGHT.lo, atMinimum: false,
       incr: step, lastTopWeight: lastW, lastTopReps: lastR, lastDate,
-      why, warmWhy, day,
+      why: isCoord
+        ? `Light recovery (~85% of heavy ${lastW}): Bench worked yesterday (${lastPriorBench?.slice(5)}). Smooth sets with 2–3 reps left; override above for heavy.`
+        : why,
+      warmWhy, day,
     };
   }
 
+  let recoveryLight = false;
   if (manual) {
     weight = down(lastW * 0.9);
     reps = lo;
@@ -995,6 +1104,19 @@ function programPlan(
   }
   if (isBench && weight < BAR) weight = BAR;
 
+  if (!isBench && isCoord && !manual && !layoff && !overrides.fullIntensity) {
+    const rec = isLiftWorkedYesterday(state, exercise, date, config);
+    if (rec.matched) {
+      const scaled = Math.max(MACHINE_STACKS[exercise]?.min ?? step, near(weight * 0.85));
+      if (scaled > 0 && scaled <= weight) {
+        weight = scaled;
+        reps = lo;
+        recoveryLight = true;
+        why = `Light recovery (~85%): ${rec.halfLabel ?? 'Muscle'} worked intensely yesterday (${rec.yest.slice(5)}). Moderate load with 2–3 reps left; override above to go heavy.`;
+      }
+    }
+  }
+
   const recipe = WARMUPS[exercise] ?? [];
   const warms: PrescribedSet[] = [];
   const warmWhy: string[] = [];
@@ -1006,7 +1128,8 @@ function programPlan(
     warmWhy.push(w.why);
   }
   // A lighter back-off earns 2 more reps; one the stack rounds back up to the top weight does not.
-  const backs = (BACKOFFS[exercise] ?? []).map((ratio) => {
+  const backRatios = recoveryLight ? (BACKOFFS[exercise] ?? []).slice(0, 1) : (BACKOFFS[exercise] ?? []);
+  const backs = backRatios.map((ratio) => {
     const raw = ratio >= 1 ? weight : near(weight * ratio);
     const w = isBench ? Math.max(BAR, raw) : raw;
     return { weight: w, reps: w >= weight ? reps : Math.min(hi, reps + 2) };
@@ -1014,7 +1137,7 @@ function programPlan(
 
   return {
     exercise, cardio: false, warms, top: { weight, reps }, backs,
-    bumped, deload: manual || layoff, autoDeload: layoff && !manual,
+    bumped, deload: manual || layoff, autoDeload: layoff && !manual, recoveryLight,
     repHigh: hi, targetReps: hi, repLow: lo, atMinimum: false,
     incr: step, lastTopWeight: lastW, lastTopReps: lastR, lastDate,
     why, warmWhy, day,
@@ -1029,6 +1152,7 @@ function seedStartPlan(
   why: string,
   config: ProgressionConfig,
   scaleBacks = false,
+  recoveryLight = false,
 ): ExercisePlan | null {
   const range = REP_RANGE[exercise];
   if (!range) return null;
@@ -1043,14 +1167,15 @@ function seedStartPlan(
     warms.push({ weight: ww, reps: w.reps });
     warmWhy.push(w.why);
   }
-  const backs = (BACKOFFS[exercise] ?? []).map((ratio) => {
+  const backRatios = recoveryLight ? (BACKOFFS[exercise] ?? []).slice(0, 1) : (BACKOFFS[exercise] ?? []);
+  const backs = backRatios.map((ratio) => {
     const w = !scaleBacks || ratio >= 1 ? weight : snapToStack(exercise, roundTo(weight * ratio, step), state);
     return { weight: w, reps: w >= weight ? reps : Math.min(range.hi, reps + 2) };
   });
   return {
     exercise, cardio: false, warms, top: { weight, reps },
     backs,
-    bumped: false, deload: false, autoDeload: false,
+    bumped: false, deload: false, autoDeload: false, recoveryLight,
     repHigh: range.hi, targetReps: range.hi, repLow: range.lo, atMinimum: false,
     incr: step, lastTopWeight: weight, lastTopReps: reps, lastDate: null,
     why,
@@ -1281,6 +1406,103 @@ export const suggestSplit = indexed(function suggestSplit(
   if (own) return { due: own, last: own, lastDate: date, logged: true };
 
   const priorDates = sortedDates(state).filter((d) => d < date);
+  if (date >= COORDINATOR_FROM) {
+    const minDate = date >= RESTART_FROM ? RESTART_FROM : '';
+    let lastUpper: string | null = null;
+    let lastLower: string | null = null;
+    let lastAny: Split | null = null;
+    let lastAnyDate: string | null = null;
+
+    for (let i = priorDates.length - 1; i >= 0; i--) {
+      const d = priorDates[i]!;
+      if (minDate && d < minDate) break;
+      const sp = splitOfDate(state, d, config);
+      if (!lastAny && sp) {
+        lastAny = sp;
+        lastAnyDate = d;
+      }
+      let hasU = false;
+      let hasL = false;
+      for (const ex of loggedExercises(state, d)) {
+        if (isRetired(ex) || isCardio(state, ex)) continue;
+        if (!setsOn(state, ex, d).some((s) => s.type === 'top' || s.type === 'back')) continue;
+        const es = slotSplit(state, canonicalSlot(ex), config);
+        if (es === 'upper') hasU = true;
+        else if (es === 'lower') hasL = true;
+      }
+      if (hasU && !lastUpper) lastUpper = d;
+      if (hasL && !lastLower) lastLower = d;
+      if (lastUpper && lastLower) break;
+    }
+
+    const upperGapDays = lastUpper ? dayGap(lastUpper, date) : null;
+    const lowerGapDays = lastLower ? dayGap(lastLower, date) : null;
+    const yCtx = yesterdayWork(state, date, config);
+    const upperTired = yCtx.intenseHalves.has('upper');
+    const lowerTired = yCtx.intenseHalves.has('lower');
+
+    if (upperTired && lowerTired) {
+      const due: Split = lastAny === 'upper' ? 'lower' : 'upper';
+      return {
+        due,
+        last: lastAny,
+        lastDate: lastAnyDate,
+        logged: false,
+        restSuggested: true,
+        upperGapDays,
+        lowerGapDays,
+        yesterdayGrade: yCtx.gradeLabel,
+        reason: `Both upper and lower trained intensely yesterday (${yCtx.date.slice(5)}${yCtx.gradeLabel ? ` · ${yCtx.gradeLabel}` : ''}). Rest or light ~85% recovery suggested.`,
+      };
+    }
+    if (lowerTired && !upperTired) {
+      return {
+        due: 'upper',
+        last: lastAny,
+        lastDate: lastAnyDate,
+        logged: false,
+        restSuggested: false,
+        upperGapDays,
+        lowerGapDays,
+        yesterdayGrade: yCtx.gradeLabel,
+        reason: `Lower trained intensely yesterday (${yCtx.date.slice(5)}${yCtx.gradeLabel ? ` · ${yCtx.gradeLabel}` : ''}) — Upper is fresh at full intensity.`,
+      };
+    }
+    if (upperTired && !lowerTired) {
+      return {
+        due: 'lower',
+        last: lastAny,
+        lastDate: lastAnyDate,
+        logged: false,
+        restSuggested: false,
+        upperGapDays,
+        lowerGapDays,
+        yesterdayGrade: yCtx.gradeLabel,
+        reason: `Upper trained intensely yesterday (${yCtx.date.slice(5)}${yCtx.gradeLabel ? ` · ${yCtx.gradeLabel}` : ''}) — Lower is fresh at full intensity.`,
+      };
+    }
+    const due: Split =
+      lastUpper && !lastLower
+        ? 'lower'
+        : lastLower && !lastUpper
+          ? 'upper'
+          : lastUpper && lastLower && lastUpper !== lastLower
+            ? lastUpper < lastLower ? 'upper' : 'lower'
+            : lastAny === 'upper' ? 'lower' : 'upper';
+    return {
+      due,
+      last: lastAny,
+      lastDate: lastAnyDate,
+      logged: false,
+      restSuggested: false,
+      upperGapDays,
+      lowerGapDays,
+      reason: lastAnyDate
+        ? `Both halves recovered (≥ 48h since ${lastAnyDate.slice(5)}). Scheduled ${due === 'upper' ? 'Upper' : 'Lower'}.`
+        : 'Fresh start — Upper day scheduled first.',
+    };
+  }
+
   for (let i = priorDates.length - 1; i >= 0; i--) {
     const split = splitOfDate(state, priorDates[i], config);
     if (split) {
@@ -1615,7 +1837,9 @@ export const dayScore = indexed(function dayScore(
   const halves: Partial<Record<Half, number | null>> = {};
   const exercises: DayScore['exercises'] = [];
   for (const h of splits) {
-    const slots = plannedSlots(state, date, h, config).filter((slot) => !soFar || slotAttempted(state, slot, date));
+    const slots = plannedSlots(state, date, h, config).filter(
+      (slot) => (!soFar || slotAttempted(state, slot, date)) && !overrides.trimmedSlots?.has(slot),
+    );
     const part = slots.map((slot) => ({
       slot,
       score: exerciseScore(state, slot, date, overrides, config, soFar && !slotCompleted(state, slot, date)),
@@ -1815,17 +2039,109 @@ export const selectWorkoutView = indexed(function selectWorkoutView(
     completed[ex] = isExerciseComplete(state, active, date, today, overrides, config);
   }
 
+  const timeBudget = !isPast && overrides.timeBudget && overrides.timeBudget > 0 ? overrides.timeBudget : null;
+  let finalExercises = exercises;
+  const trimmed: string[] = [];
+
+  const estimateFor = (list: readonly string[]): SessionEstimate => {
+    let seconds = 0;
+    let workingSets = 0;
+    for (const ex of list) {
+      const plan = plans[ex];
+      if (isCardio(state, ex) || plan?.cardio) {
+        seconds += config.cardioSeconds;
+        continue;
+      }
+      if (!plan) continue;
+      for (const _ of plan.warms) {
+        workingSets++;
+        seconds += config.secondsPerSet + restSeconds(state, ex, 'warm', config);
+      }
+      workingSets++;
+      seconds += config.secondsPerSet + restSeconds(state, ex, 'top', config);
+      for (const _ of plan.backs) {
+        workingSets++;
+        seconds += config.secondsPerSet + restSeconds(state, ex, 'back', config);
+      }
+    }
+    return { minutes: Math.round(seconds / 60), workingSets };
+  };
+
+  if (timeBudget) {
+    const keep = [...exercises];
+    const started = (ex: string) => (performed[ex]?.length ?? 0) > 0;
+    const dropOne = (ex: string) => {
+      const idx = keep.indexOf(ex);
+      if (idx >= 0) {
+        keep.splice(idx, 1);
+        trimmed.push(ex);
+      }
+    };
+
+    if (estimateFor(keep).minutes > timeBudget) {
+      for (const ex of [...keep].reverse()) {
+        if (estimateFor(keep).minutes <= timeBudget) break;
+        if (!started(ex) && (isCardio(state, ex) || plans[ex]?.cardio)) dropOne(ex);
+      }
+    }
+    if (estimateFor(keep).minutes > timeBudget) {
+      for (const ex of [...keep].reverse()) {
+        if (estimateFor(keep).minutes <= timeBudget) break;
+        if (!started(ex) && liftPriority(ex, !!plans[ex]?.cardio) >= 3) dropOne(ex);
+      }
+    }
+    if (estimateFor(keep).minutes > timeBudget) {
+      for (const ex of [...keep].reverse()) {
+        if (estimateFor(keep).minutes <= timeBudget) break;
+        const p = plans[ex];
+        if (!started(ex) && p && !p.cardio && p.backs.length > 1) {
+          plans[ex] = { ...p, backs: p.backs.slice(0, 1) };
+        }
+      }
+    }
+    if (estimateFor(keep).minutes > timeBudget) {
+      for (const ex of [...keep].reverse()) {
+        if (estimateFor(keep).minutes <= timeBudget) break;
+        if (!started(ex) && liftPriority(ex, !!plans[ex]?.cardio) >= 2) dropOne(ex);
+      }
+    }
+    finalExercises = keep;
+  }
+
+  let recoveryWarning: string | null = null;
+  if (date >= COORDINATOR_FROM && !isPast) {
+    const yCtx = yesterdayWork(state, date, config);
+    const anyRecovery = finalExercises.some((ex) => !!plans[ex]?.recoveryLight);
+    const affectsUpper = (split === 'all' || split === 'upper') && yCtx.intenseHalves.has('upper');
+    const affectsLower = (split === 'all' || split === 'lower') && yCtx.intenseHalves.has('lower');
+    if (affectsUpper || affectsLower) {
+      const halvesWord =
+        affectsUpper && affectsLower ? 'Upper and lower body were' : affectsUpper ? 'Upper body was' : 'Lower body was';
+      const liftPreview = yCtx.workedLifts.slice(0, 3).join(', ');
+      const gradeTag = yCtx.gradeLabel ? ` · ${yCtx.gradeLabel}` : '';
+      const summary = `${halvesWord} worked intensely yesterday (${yCtx.date.slice(5)}: ${liftPreview}${gradeTag})`;
+      if (overrides.fullIntensity) {
+        recoveryWarning = `⚠ Heavy override active — ${summary}. Going full intensity leaves under 48h recovery.`;
+      } else if (anyRecovery) {
+        recoveryWarning = `${summary}. Yesterday's muscles are scaled to ~85% light recovery today.`;
+      }
+    }
+  }
+
   return {
     date,
     isPast,
     split,
     suggestion,
-    exercises,
+    exercises: finalExercises,
+    trimmed,
+    recoveryWarning,
+    timeBudget,
     plans,
     performed,
     completed,
     sessionComplete: isSessionComplete(state, date, today),
-    estimate: estimateSession(state, exercises, date, overrides, config),
+    estimate: estimateFor(finalExercises),
   };
 });
 

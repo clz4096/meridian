@@ -17,7 +17,7 @@ import { WorkoutView } from '@/features/workout/WorkoutTab';
 import tpl from '@/core/data/defaultWorkout.json';
 import { wk, workoutActions } from '@/ui/actions';
 import { dstr } from '@/app/bootstrap';
-import { wkLoaded, wkDate, wkSplit, wkSplitTouched, wkDeload, wkShowAll, activeExercise, awayMode } from '@/ui/store';
+import { wkLoaded, wkDate, wkSplit, wkSplitTouched, wkTimeBudget, wkFullIntensity, wkDeload, wkShowAll, activeExercise, awayMode } from '@/ui/store';
 
 beforeEach(() => {
   // The view shows "Loading…" and kicks off a real async loadWorkout() in an
@@ -42,6 +42,8 @@ afterEach(() => {
   wkDate.value = null;
   wkSplit.value = 'all';
   wkSplitTouched.value = false;
+  wkTimeBudget.value = null;
+  wkFullIntensity.value = false;
   wkDeload.value = {};
   activeExercise.value = null;
   awayMode.value = false;
@@ -303,5 +305,30 @@ describe('Logged treadmill', () => {
     expect(d.getByText('How to Perform Correctly')).toBeTruthy();
     expect(d.container.querySelector('.ex-diagram')).toBeTruthy();
     expect(d.container.querySelector('.rep-ladder')).toBeTruthy();
+  });
+
+  it('shows Session coordinator split/time controls, <48h warning, and heavy override toggle', () => {
+    const W = wk() as any;
+    W.days['2026-12-14'] = [{ id: 'u1', ex: 'Bench Press', muscle: 'chest', group: 'upper', type: 'top', weight: 125, reps: 6 }];
+    W.days['2026-12-15'] = [
+      { id: 'l1', ex: 'Leg Press', muscle: 'quads', group: 'lower', type: 'top', weight: 120, reps: 8 },
+      { id: 'l2', ex: 'Leg Extension', muscle: 'quads', group: 'lower', type: 'top', weight: 145, reps: 8 },
+    ];
+    wkDate.value = '2026-12-16';
+    wkSplitTouched.value = false;
+    const r = render(<WorkoutView />);
+    expect(r.getByLabelText('Session split')).toBeTruthy();
+    expect(r.getByLabelText('Time budget')).toBeTruthy();
+    expect(r.container.querySelector('.todayhd-split')?.textContent).toBe('Upper day');
+
+    // Switch to Full body: Lower gets ~85% recovery warning + override button
+    fireEvent.click(r.getByText('Full body'));
+    expect(r.getByText(/85% light recovery/i)).toBeTruthy();
+    fireEvent.click(r.getByText('Override to full intensity'));
+    expect(r.getByText(/Heavy override active/i)).toBeTruthy();
+
+    // Pick 30m cap: trims lower-priority exercises and shows trimmed drawer
+    fireEvent.click(r.getByText('30m'));
+    expect(r.getByText(/Skipped to fit 30 min/i)).toBeTruthy();
   });
 });
